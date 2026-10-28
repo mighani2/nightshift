@@ -173,7 +173,7 @@ interface Settings {
 |--------|--------------------------------|----------------------------------------|-----------------|
 | GET    | `/api/health`                  |                                        | `{ok:true}` (no token needed) |
 | GET    | `/api/cards`                   |                                        | `Card[]`        |
-| POST   | `/api/cards`                   | `{projectId,title,body,provider?,model?,effort?,status?}` | `Card` |
+| POST   | `/api/cards`                   | `{projectId,title,body,provider?,model?,effort?,status?,runNow?}` | `Card` |
 | PATCH  | `/api/cards/{id}`              | any of `title,body,projectId,provider,model,effort,runNow` | `Card` |
 | DELETE | `/api/cards/{id}`              |                                        | `{ok:true}`     |
 | POST   | `/api/cards/{id}/move`         | `{status,position}` (user may move between inbox/queue only, and to/from done) | `Card` |

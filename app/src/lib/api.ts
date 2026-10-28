@@ -1,0 +1,241 @@
+// Typed client for the nightshiftd HTTP API. Types mirror SPEC.md exactly.
+import { invoke, isTauri } from "@tauri-apps/api/core";
+
+export type Status = "inbox" | "queue" | "running" | "needs_you" | "review" | "done";
+export type ProviderId = "claude" | "codex" | "grok";
+
+export interface Note {
+  at: string;
+  from: "you" | "agent";
+  text: string;
+}
+
+export interface Card {
+  id: string;
+  projectId: string;
+  title: string;
+  body: string;
+  status: Status;
+  provider: ProviderId | "";
+  model: string;
+  effort: string;
+  runNow: boolean;
+  position: number;
+  question: string;
+  failure: string;
+  summary: string;
+  howToTest: string;
+  visible: boolean;
+  before: string[];
+  after: string[];
+  appPath: string;
+  branch: string;
+  notes: Note[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Run {
+  id: string;
+  cardId: string;
+  step: "build" | "check" | "review" | "evidence" | "ship";
+  provider: string;
+  model: string;
+  effort: string;
+  status: "running" | "ok" | "failed";
+  startedAt: string;
+  endedAt: string | null;
+}
+
+export interface Profile {
+  kind: "web" | "native" | "other";
+  install: string;
+  check: string;
+  start: string;
+  url: string;
+  build: string;
+  appPath: string;
+  deploy: string;
+  smoke: string;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  path: string;
+  baseBranch: string;
+  profile: Profile | null;
+}
+
+export interface UsageWindow {
+  name: string;
+  usedPercent: number;
+  resetsAt: string | null;
+}
+export interface ProviderUsage {
+  provider: ProviderId;
+  available: boolean;
+  error: string;
+  windows: UsageWindow[];
+}
+export interface Usage {
+  providers: ProviderUsage[];
+  updatedAt: string;
+}
+
+export interface ModelInfo {
+  id: string;
+  name: string;
+}
+export interface ProviderInfo {
+  id: ProviderId;
+  name: string;
+  models: ModelInfo[];
+  efforts: string[];
+}
+
+export interface AgentChoice {
+  provider: ProviderId;
+  model: string;
+  effort: string;
+}
+export interface Settings {
+  defaults: AgentChoice;
+  reviewer: AgentChoice & { enabled: boolean };
+  quietHours: { start: string; end: string };
+  maxReview: number;
+  maxParallel: number;
+  burnHoursBeforeReset: number;
+  paused: boolean;
+}
+
+export interface NewCard {
+  projectId: string;
+  title: string;
+  body: string;
+  provider?: ProviderId | "";
+  model?: string;
+  effort?: string;
+  status?: Status;
+}
+
+export type CardPatch = Partial<Pick<Card, "title" | "body" | "projectId" | "provider" | "model" | "effort" | "runNow">>;
+export type ProjectPatch = { name?: string; baseBranch?: string; profile?: Profile | null };
+
+export const BASE_URL = "http://127.0.0.1:47777";
+
+/** Thrown when the daemon can't be reached or the token is missing/rejected. */
+export class DaemonUnavailableError extends Error {
+  constructor(
+    message: string,
+    public reason: "token" | "unreachable",
+  ) {
+    super(message);
+  }
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+
+// Browser-only dev mode (`VITE_MOCK=1 npm run dev`) answers from an in-memory mock.
+const MOCK = !isTauri() && import.meta.env.VITE_MOCK === "1";
+
+let token: string | null = null;
+
+async function getToken(): Promise<string> {
+  if (token) return token;
+  if (MOCK) return (token = "mock");
+  if (!isTauri()) {
+    const envToken = import.meta.env.VITE_NIGHTSHIFT_TOKEN as string | undefined;
+    if (envToken) return (token = envToken);
+    throw new DaemonUnavailableError("Not running inside Tauri and no VITE_NIGHTSHIFT_TOKEN set", "token");
+  }
+  try {
+    token = await invoke<string>("daemon_token");
+    return token;
+  } catch (e) {
+    throw new DaemonUnavailableError(String(e), "token");
+  }
+}
+
+/** Forget the cached token so the next request reads it again (the daemon may have rotated it). */
+export function resetToken() {
+  token = null;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, asText = false): Promise<T> {
+  const t = await getToken();
+  if (MOCK) {
+    const { mockRequest } = await import("./mock");
+    return mockRequest(method, path, body) as Promise<T>;
+  }
+  let res: Response;
+  try {
+    res = await fetch(BASE_URL + path, {
+      method,
+      headers: {
+        "X-Nightshift-Token": t,
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new DaemonUnavailableError("Daemon unreachable", "unreachable");
+  }
+  if (res.status === 401 || res.status === 403) {
+    resetToken();
+    throw new DaemonUnavailableError("Token rejected by daemon", "token");
+  }
+  if (!res.ok) {
+    let msg = `${res.status} ${res.statusText}`;
+    try {
+      const j = await res.json();
+      if (j?.error) msg = j.error;
+    } catch {
+      /* not JSON */
+    }
+    throw new ApiError(msg, res.status);
+  }
+  return (asText ? res.text() : res.json()) as Promise<T>;
+}
+
+const enc = encodeURIComponent;
+
+export const api = {
+  cards: () => request<Card[]>("GET", "/api/cards"),
+  createCard: (c: NewCard) => request<Card>("POST", "/api/cards", c),
+  updateCard: (id: string, patch: CardPatch) => request<Card>("PATCH", `/api/cards/${enc(id)}`, patch),
+  deleteCard: (id: string) => request<{ ok: true }>("DELETE", `/api/cards/${enc(id)}`),
+  moveCard: (id: string, status: Status, position: number) => request<Card>("POST", `/api/cards/${enc(id)}/move`, { status, position }),
+  answer: (id: string, text: string) => request<Card>("POST", `/api/cards/${enc(id)}/answer`, { text }),
+  approve: (id: string) => request<Card>("POST", `/api/cards/${enc(id)}/approve`),
+  sendBack: (id: string, text: string) => request<Card>("POST", `/api/cards/${enc(id)}/send-back`, { text }),
+  retry: (id: string) => request<Card>("POST", `/api/cards/${enc(id)}/retry`),
+  preview: (id: string) => request<{ url: string }>("POST", `/api/cards/${enc(id)}/preview`),
+  openApp: (id: string) => request<{ ok: true }>("POST", `/api/cards/${enc(id)}/open-app`),
+  runs: (cardId: string) => request<Run[]>("GET", `/api/cards/${enc(cardId)}/runs`),
+  runLog: (runId: string) => request<string>("GET", `/api/runs/${enc(runId)}/log`, undefined, true),
+
+  projects: () => request<Project[]>("GET", "/api/projects"),
+  createProject: (p: { path: string; name?: string }) => request<Project>("POST", "/api/projects", p),
+  updateProject: (id: string, patch: ProjectPatch) => request<Project>("PATCH", `/api/projects/${enc(id)}`, patch),
+  deleteProject: (id: string) => request<{ ok: true }>("DELETE", `/api/projects/${enc(id)}`),
+
+  usage: () => request<Usage>("GET", "/api/usage"),
+  providers: () => request<ProviderInfo[]>("GET", "/api/providers"),
+  settings: () => request<Settings>("GET", "/api/settings"),
+  saveSettings: (s: Settings) => request<Settings>("PUT", "/api/settings", s),
+};
+
+/** URL for a screenshot path like `/api/files/<runId>/before-1.png` (token goes in the query string). */
+export function fileUrl(path: string): string {
+  if (/^(data:|blob:|https?:)/.test(path)) return path;
+  const sep = path.includes("?") ? "&" : "?";
+  return `${BASE_URL}${path}${sep}token=${enc(token ?? "")}`;
+}

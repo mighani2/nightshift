@@ -1,0 +1,181 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --font-heading: var(--font-sans);
+    --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, monospace;
+    --color-amber: var(--amber);
+    --color-emerald: var(--emerald);
+    --color-sky: var(--sky);
+    --color-violet: var(--violet);
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Nightshift is dark-first: :root and .dark share the night palette. */
+:root,
+.dark {
+    color-scheme: dark;
+    --background: oklch(0.155 0.014 275);
+    --foreground: oklch(0.96 0.006 275);
+    --card: oklch(0.2 0.016 275);
+    --card-foreground: oklch(0.96 0.006 275);
+    --popover: oklch(0.205 0.018 275);
+    --popover-foreground: oklch(0.96 0.006 275);
+    --primary: oklch(0.66 0.17 282);
+    --primary-foreground: oklch(0.99 0 0);
+    --secondary: oklch(0.255 0.018 275);
+    --secondary-foreground: oklch(0.95 0.006 275);
+    --muted: oklch(0.245 0.016 275);
+    --muted-foreground: oklch(0.68 0.02 275);
+    --accent: oklch(0.27 0.025 280);
+    --accent-foreground: oklch(0.97 0.006 275);
+    --destructive: oklch(0.68 0.2 22);
+    --border: oklch(1 0 0 / 8%);
+    --input: oklch(1 0 0 / 11%);
+    --ring: oklch(0.66 0.17 282);
+    --chart-1: oklch(0.66 0.17 282);
+    --chart-2: oklch(0.72 0.13 200);
+    --chart-3: oklch(0.78 0.15 80);
+    --chart-4: oklch(0.7 0.15 150);
+    --chart-5: oklch(0.68 0.2 22);
+    --radius: 0.7rem;
+    --sidebar: oklch(0.18 0.016 275);
+    --sidebar-foreground: oklch(0.96 0.006 275);
+    --sidebar-primary: oklch(0.66 0.17 282);
+    --sidebar-primary-foreground: oklch(0.99 0 0);
+    --sidebar-accent: oklch(0.27 0.025 280);
+    --sidebar-accent-foreground: oklch(0.97 0.006 275);
+    --sidebar-border: oklch(1 0 0 / 8%);
+    --sidebar-ring: oklch(0.66 0.17 282);
+
+    --amber: oklch(0.8 0.15 75);
+    --emerald: oklch(0.76 0.15 160);
+    --sky: oklch(0.75 0.12 225);
+    --violet: oklch(0.72 0.16 290);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    }
+  body {
+    @apply bg-background text-foreground;
+    }
+  button:not(:disabled), [role="button"]:not(:disabled) {
+    cursor: pointer;
+    }
+  html {
+    @apply font-sans;
+    }
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+  }
+  body {
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv11", "ss01";
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  input,
+  textarea,
+  [contenteditable],
+  .selectable {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+}
+
+/* Soft night sky behind everything. */
+.app-bg {
+  background:
+    radial-gradient(1200px 600px at 10% -10%, oklch(0.42 0.16 285 / 0.28), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, oklch(0.45 0.12 230 / 0.16), transparent 60%),
+    radial-gradient(800px 600px at 60% 120%, oklch(0.4 0.14 320 / 0.12), transparent 60%),
+    var(--background);
+}
+
+.glass {
+  background: linear-gradient(180deg, oklch(1 0 0 / 0.055), oklch(1 0 0 / 0.025));
+  border: 1px solid oklch(1 0 0 / 0.07);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+/* Moving highlight for running cards (shadcn already owns the name "shimmer"). */
+@keyframes card-shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+.card-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent 20%, oklch(0.75 0.16 290 / 0.16) 50%, transparent 80%);
+  animation: card-shimmer 2.2s ease-in-out infinite;
+}
+
+@keyframes glow-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+.glow-pulse { animation: glow-pulse 2.4s ease-in-out infinite; }
+
+/* Thin, quiet scrollbars. */
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: oklch(1 0 0 / 0.12) transparent;
+}
+.thin-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.thin-scroll::-webkit-scrollbar-thumb { background: oklch(1 0 0 / 0.1); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+.thin-scroll::-webkit-scrollbar-track { background: transparent; }
