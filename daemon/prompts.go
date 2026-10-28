@@ -1,0 +1,99 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+func buildPrompt(card Card, project Project, wt, checkOutput string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `You are working unattended on a task from a kanban board. Nobody is watching this session, so never wait for input.
+
+Project: %s
+Working directory: %s (a git worktree on branch %s, based on %s)
+`, project.Name, wt, card.Branch, project.BaseBranch)
+
+	if project.Profile != nil {
+		p, _ := json.MarshalIndent(project.Profile, "", "  ")
+		fmt.Fprintf(&b, "\nProject profile (how to install, check, start and deploy it):\n%s\n", p)
+	}
+
+	fmt.Fprintf(&b, "\n## Task\n\n%s\n\n%s\n", card.Title, strings.TrimSpace(card.Body))
+
+	if len(card.Notes) > 0 {
+		b.WriteString("\n## Conversation so far (oldest first)\n\n")
+		for _, n := range card.Notes {
+			who := "Owner"
+			if n.From == "agent" {
+				who = "Agent"
+			}
+			fmt.Fprintf(&b, "- %s: %s\n", who, n.Text)
+		}
+		b.WriteString("\nThe owner's latest messages take priority over the original task text.\n")
+	}
+
+	if checkOutput != "" {
+		fmt.Fprintf(&b, "\n## The checks failed after your previous attempt\n\n```\n%s\n```\nFix the cause.\n", tail(checkOutput, 4000))
+	}
+
+	b.WriteString(`
+## Rules
+
+- Work only inside the working directory. Do not push, merge, deploy, or switch branches.
+- Never use production credentials or secrets.
+- Do the whole task, run the project's checks and fix what fails.
+- Commit your work on the current branch with clear commit messages.
+- If the task is too unclear to do well, do not guess: answer with status "question" and one concrete question.
+
+## When you are finished
+
+Write the file ` + resultFile + ` in the repository root (it is git-ignored) with this JSON:
+
+{
+  "status": "done" or "question",
+  "question": "only when status is question",
+  "summary": "2-3 sentences in plain language for a non-developer: what changed",
+  "visible": true if a user can see the change in the app's UI, otherwise false,
+  "howToTest": "what to click or try to see the change",
+  "screens": [{"path": "/relative/url", "script": "optional JavaScript run in the page before the screenshot, e.g. clicks or typing that make the change visible"}] (web apps only, at most 3; the browser starts with empty storage)`)
+
+	if project.Profile == nil {
+		b.WriteString(`,
+  "profile": {
+    "kind": "web" | "native" | "other",
+    "install": "command that installs dependencies, or empty",
+    "check": "command that builds and runs the tests; must exit 0 when everything is fine",
+    "start": "web only: command that serves the app on port $PORT",
+    "url": "web only: URL of the running app, e.g. http://127.0.0.1:$PORT/",
+    "build": "native only: command that builds the app",
+    "appPath": "native only: path of the built .app relative to the repo root",
+    "deploy": "command that deploys the app, or empty",
+    "smoke": "command that checks the deployed app works, or empty"
+  }
+}
+
+This project has no Nightshift profile yet, so inspect it and fill in "profile". Use empty strings
+for anything that doesn't exist. Only fill in "deploy" if the repository clearly defines how it is deployed.`)
+	} else {
+		b.WriteString("\n}")
+	}
+	b.WriteString("\n")
+	return b.String()
+}
+
+func reviewPrompt(card Card, project Project) string {
+	return fmt.Sprintf(`You are reviewing work done unattended by another AI agent. Nobody is watching this session.
+
+The task was:
+%s
+
+%s
+
+Review the changes on this branch compared to %s (run: git diff %s...HEAD).
+Look for bugs, security problems, missing pieces of the task and broken tests.
+Fix real problems directly in the code and commit the fixes. Do not refactor for style and do not
+add features nobody asked for. If everything is fine, change nothing.
+Do not push, merge, deploy or switch branches.
+`, card.Title, strings.TrimSpace(card.Body), project.BaseBranch, project.BaseBranch)
+}

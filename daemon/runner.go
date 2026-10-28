@@ -1,0 +1,882 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/chromedp/chromedp"
+)
+
+const (
+	resultFile   = ".nightshift-result.json"
+	agentTimeout = 3 * time.Hour
+	shellTimeout = 30 * time.Minute
+	chromeBinary = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+)
+
+var errBusy = errors.New("card is already being worked on")
+
+// agentResult is what the build agent writes to .nightshift-result.json.
+type agentResult struct {
+	Status    string   `json:"status"` // "done" | "question"
+	Question  string   `json:"question"`
+	Summary   string   `json:"summary"`
+	Visible   bool     `json:"visible"`
+	HowToTest string   `json:"howToTest"`
+	Screens   []Screen `json:"screens"`
+	Profile   *Profile `json:"profile"`
+}
+
+// Screen is a page to capture for review. Script runs in the page first, e.g. clicks that make
+// the change visible. A plain string is accepted as the path.
+type Screen struct {
+	Path   string `json:"path"`
+	Script string `json:"script"`
+}
+
+func (s *Screen) UnmarshalJSON(b []byte) error {
+	var path string
+	if json.Unmarshal(b, &path) == nil {
+		s.Path = path
+		return nil
+	}
+	type plain Screen
+	return json.Unmarshal(b, (*plain)(s))
+}
+
+// Runner executes the card pipeline: worktree → build → check → review → evidence → review column or ship.
+type Runner struct {
+	store    *Store
+	dataDir  string
+	mu       sync.Mutex
+	active   map[string]bool
+	previews map[string]*exec.Cmd
+}
+
+func NewRunner(store *Store, dataDir string) *Runner {
+	return &Runner{store: store, dataDir: dataDir, active: map[string]bool{}, previews: map[string]*exec.Cmd{}}
+}
+
+func (r *Runner) Active() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.active)
+}
+
+func (r *Runner) IsActive(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.active[id]
+}
+
+func (r *Runner) claim(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.active[id] {
+		return false
+	}
+	r.active[id] = true
+	return true
+}
+
+func (r *Runner) release(id string) {
+	r.mu.Lock()
+	delete(r.active, id)
+	r.mu.Unlock()
+}
+
+// Start builds a queued card in the background.
+func (r *Runner) Start(cardID string) error {
+	return r.launch(cardID, r.process)
+}
+
+// Ship merges and deploys an approved card in the background.
+func (r *Runner) Ship(cardID string) error {
+	return r.launch(cardID, r.ship)
+}
+
+func (r *Runner) launch(cardID string, fn func(string)) error {
+	if !r.claim(cardID) {
+		return errBusy
+	}
+	_, err := r.store.UpdateCard(cardID, func(c *Card) error {
+		c.Status, c.RunNow, c.Failure, c.Question = StatusRunning, false, "", ""
+		return nil
+	})
+	if err != nil {
+		r.release(cardID)
+		return err
+	}
+	go func() {
+		defer r.release(cardID)
+		defer func() {
+			if p := recover(); p != nil {
+				r.fail(cardID, fmt.Sprintf("Internal error: %v", p))
+			}
+		}()
+		fn(cardID)
+	}()
+	return nil
+}
+
+func (r *Runner) worktreePath(cardID string) string {
+	return filepath.Join(r.dataDir, "worktrees", cardID)
+}
+
+func (r *Runner) runDir(runID string) string {
+	return filepath.Join(r.dataDir, "runs", runID)
+}
+
+// ---------------------------------------------------------------- pipeline
+
+func (r *Runner) process(cardID string) {
+	card, err := r.store.Card(cardID)
+	if err != nil {
+		return
+	}
+	project, err := r.store.Project(card.ProjectID)
+	if err != nil {
+		r.fail(cardID, "The card's project no longer exists.")
+		return
+	}
+	st := r.store.Settings()
+	choice := resolveChoice(card, st)
+
+	wt, err := r.ensureWorktree(&card, &project)
+	if err != nil {
+		r.fail(cardID, err.Error())
+		return
+	}
+
+	var res agentResult
+	checkOutput := ""
+	for attempt := 1; ; attempt++ {
+		res, err = r.build(card, project, wt, choice, checkOutput)
+		if err != nil {
+			r.fail(cardID, err.Error())
+			return
+		}
+		if res.Profile != nil && project.Profile == nil {
+			project.Profile = res.Profile
+			if project, err = r.store.SaveProject(project); err != nil {
+				r.fail(cardID, err.Error())
+				return
+			}
+		}
+		if res.Status == "question" && strings.TrimSpace(res.Question) != "" {
+			r.ask(cardID, res.Question)
+			return
+		}
+		if err := commitLeftovers(wt, card.Title); err != nil {
+			r.fail(cardID, err.Error())
+			return
+		}
+		checkOutput = r.check(card.ID, project, wt)
+		if checkOutput == "" {
+			break
+		}
+		if attempt == 2 {
+			r.fail(cardID, "The checks still fail after a second attempt:\n\n"+tail(checkOutput, 3000))
+			return
+		}
+	}
+
+	ahead, _ := git(wt, "rev-list", "--count", project.BaseBranch+"..HEAD")
+	if strings.TrimSpace(ahead) == "0" {
+		// Nothing to ship (research, or the change already existed).
+		r.removeWorktree(project, cardID, card.Branch)
+		r.store.UpdateCard(cardID, func(c *Card) error {
+			c.Status, c.Summary, c.HowToTest, c.Visible = StatusDone, res.Summary, res.HowToTest, false
+			c.Notes = append(c.Notes, Note{At: now(), From: "agent", Text: "Finished without code changes."})
+			return nil
+		})
+		return
+	}
+
+	if st.Reviewer.Enabled {
+		r.review(card, project, wt, st.Reviewer.AgentChoice)
+	}
+
+	if res.Visible {
+		before, after, appPath, evErr := r.evidence(card, project, wt, res.Screens)
+		r.store.UpdateCard(cardID, func(c *Card) error {
+			c.Status, c.Summary, c.HowToTest, c.Visible = StatusReview, res.Summary, res.HowToTest, true
+			c.Before, c.After, c.AppPath = before, after, appPath
+			if evErr != nil {
+				c.Notes = append(c.Notes, Note{At: now(), From: "agent", Text: "Couldn't capture everything for review: " + evErr.Error()})
+			}
+			return nil
+		})
+		return
+	}
+
+	r.store.UpdateCard(cardID, func(c *Card) error {
+		c.Summary, c.HowToTest, c.Visible = res.Summary, res.HowToTest, false
+		return nil
+	})
+	r.ship(cardID)
+}
+
+func (r *Runner) ensureWorktree(card *Card, project *Project) (string, error) {
+	if _, err := git(project.Path, "rev-parse", "--git-dir"); err != nil {
+		return "", fmt.Errorf("%s is not a git repository", project.Path)
+	}
+	if project.BaseBranch == "" {
+		b, err := git(project.Path, "symbolic-ref", "--short", "HEAD")
+		if err != nil {
+			return "", errors.New("can't tell the project's main branch; set it in the project settings")
+		}
+		project.BaseBranch = strings.TrimSpace(b)
+		if _, err := r.store.SaveProject(*project); err != nil {
+			return "", err
+		}
+	}
+	if err := excludeResultFile(project.Path); err != nil {
+		return "", err
+	}
+	wt := r.worktreePath(card.ID)
+	branch := "nightshift/" + card.ID
+	if _, err := os.Stat(wt); err != nil {
+		var out string
+		var gerr error
+		if _, e := git(project.Path, "rev-parse", "--verify", "refs/heads/"+branch); e == nil {
+			out, gerr = git(project.Path, "worktree", "add", wt, branch)
+		} else {
+			out, gerr = git(project.Path, "worktree", "add", "-b", branch, wt, project.BaseBranch)
+		}
+		if gerr != nil {
+			return "", fmt.Errorf("couldn't create a git worktree: %s", strings.TrimSpace(out))
+		}
+	}
+	if card.Branch != branch {
+		card.Branch = branch
+		if _, err := r.store.UpdateCard(card.ID, func(c *Card) error { c.Branch = branch; return nil }); err != nil {
+			return "", err
+		}
+	}
+	return wt, nil
+}
+
+func (r *Runner) build(card Card, project Project, wt string, choice AgentChoice, checkOutput string) (agentResult, error) {
+	var res agentResult
+	_ = os.Remove(filepath.Join(wt, resultFile))
+	prompt := buildPrompt(card, project, wt, checkOutput)
+	if err := r.runAgent(card.ID, "build", choice, wt, prompt); err != nil {
+		return res, err
+	}
+	b, err := os.ReadFile(filepath.Join(wt, resultFile))
+	if err != nil {
+		return res, errors.New("The agent finished without writing its result file. See the build log.")
+	}
+	if err := json.Unmarshal(b, &res); err != nil {
+		return res, fmt.Errorf("The agent's result file isn't valid JSON: %v", err)
+	}
+	return res, nil
+}
+
+// check runs install + check. Returns "" on success, otherwise the failing output.
+func (r *Runner) check(cardID string, project Project, wt string) string {
+	p := project.Profile
+	if p == nil || (p.Check == "" && p.Install == "") {
+		return ""
+	}
+	run, _ := r.store.StartRun(cardID, "check", AgentChoice{})
+	logPath := r.logPath(run.ID)
+	for _, script := range []string{p.Install, p.Check} {
+		if script == "" {
+			continue
+		}
+		if out, err := runShell(wt, script, nil, logPath, shellTimeout); err != nil {
+			r.store.FinishRun(run, false)
+			return fmt.Sprintf("$ %s\n%s\n(%v)", script, out, err)
+		}
+	}
+	r.store.FinishRun(run, true)
+	return ""
+}
+
+func (r *Runner) review(card Card, project Project, wt string, choice AgentChoice) {
+	head, _ := git(wt, "rev-parse", "HEAD")
+	head = strings.TrimSpace(head)
+	prompt := reviewPrompt(card, project)
+	if err := r.runAgent(card.ID, "review", choice, wt, prompt); err != nil {
+		r.note(card.ID, "Code review step failed and was skipped: "+err.Error())
+		_, _ = git(wt, "reset", "--hard", head)
+		return
+	}
+	if err := commitLeftovers(wt, card.Title+" (review fixes)"); err != nil {
+		r.note(card.ID, "Couldn't commit review fixes: "+err.Error())
+	}
+	if out := r.check(card.ID, project, wt); out != "" {
+		_, _ = git(wt, "reset", "--hard", head)
+		r.note(card.ID, "The reviewer's fixes broke the checks, so they were discarded.")
+	}
+}
+
+// evidence captures before/after screenshots for web projects or builds native apps.
+func (r *Runner) evidence(card Card, project Project, wt string, screens []Screen) (before, after []string, appPath string, err error) {
+	before, after = []string{}, []string{}
+	p := project.Profile
+	if p == nil {
+		return before, after, "", nil
+	}
+	run, _ := r.store.StartRun(card.ID, "evidence", AgentChoice{})
+	logPath := r.logPath(run.ID)
+	defer func() { r.store.FinishRun(run, err == nil) }()
+
+	switch p.Kind {
+	case "web":
+		if p.Start == "" || p.URL == "" {
+			return before, after, "", errors.New("the project profile has no start command or URL")
+		}
+		if len(screens) == 0 {
+			screens = []Screen{{Path: ""}}
+		}
+		baseWt := r.worktreePath(card.ID) + "-base"
+		_, _ = git(project.Path, "worktree", "remove", "--force", baseWt)
+		if out, gerr := git(project.Path, "worktree", "add", "--detach", baseWt, project.BaseBranch); gerr == nil {
+			before, err = r.screenshots(run.ID, baseWt, p, screens, "before", logPath)
+			_, _ = git(project.Path, "worktree", "remove", "--force", baseWt)
+		} else {
+			appendLog(logPath, "couldn't create base worktree: "+out)
+		}
+		var aerr error
+		after, aerr = r.screenshots(run.ID, wt, p, screens, "after", logPath)
+		if aerr != nil {
+			err = aerr
+		}
+		return before, after, "", err
+	case "native":
+		if p.Build != "" {
+			if out, berr := runShell(wt, p.Build, nil, logPath, shellTimeout); berr != nil {
+				return before, after, "", fmt.Errorf("build failed: %s", tail(out, 500))
+			}
+		}
+		if p.AppPath != "" {
+			appPath = filepath.Join(wt, p.AppPath)
+		}
+		return before, after, appPath, nil
+	}
+	return before, after, "", nil
+}
+
+func (r *Runner) screenshots(runID, dir string, p *Profile, screens []Screen, prefix, logPath string) ([]string, error) {
+	urls := []string{}
+	if p.Install != "" {
+		if out, err := runShell(dir, p.Install, nil, logPath, shellTimeout); err != nil {
+			return urls, fmt.Errorf("install failed: %s", tail(out, 500))
+		}
+	}
+	port, err := freePort()
+	if err != nil {
+		return urls, err
+	}
+	srv, base, err := startServer(dir, p, port, logPath)
+	if err != nil {
+		return urls, err
+	}
+	defer killGroup(srv)
+
+	files, err := captureScreens(base, screens, r.runDir(runID), prefix, logPath)
+	for _, f := range files {
+		urls = append(urls, "/api/files/"+runID+"/"+f)
+	}
+	return urls, err
+}
+
+// ---------------------------------------------------------------- ship
+
+func (r *Runner) ship(cardID string) {
+	card, err := r.store.Card(cardID)
+	if err != nil {
+		return
+	}
+	project, err := r.store.Project(card.ProjectID)
+	if err != nil {
+		r.fail(cardID, "The card's project no longer exists.")
+		return
+	}
+	wt := r.worktreePath(cardID)
+	base := project.BaseBranch
+	run, _ := r.store.StartRun(cardID, "ship", AgentChoice{})
+	logPath := r.logPath(run.ID)
+	finish := func(ok bool, failure string) {
+		r.store.FinishRun(run, ok)
+		if !ok {
+			r.fail(cardID, failure)
+		}
+	}
+
+	if out, err := gitLogged(logPath, wt, "rebase", base); err != nil {
+		_, _ = git(wt, "rebase", "--abort")
+		finish(false, "The change conflicts with the latest "+base+". Retry to rebuild it on top.\n\n"+tail(out, 800))
+		return
+	}
+	pre, _ := git(project.Path, "rev-parse", base)
+	pre = strings.TrimSpace(pre)
+	if err := advanceBase(project, card.Branch, logPath); err != nil {
+		finish(false, err.Error())
+		return
+	}
+	if err := pushIfRemote(project, logPath); err != nil {
+		finish(false, "Merged into "+base+" but the push failed: "+err.Error())
+		return
+	}
+	p := project.Profile
+	if p != nil && p.Deploy != "" {
+		if out, err := runShell(wt, p.Deploy, nil, logPath, shellTimeout); err != nil {
+			finish(false, "Merged, but the deploy failed:\n\n"+tail(out, 1500))
+			return
+		}
+	}
+	if p != nil && p.Smoke != "" {
+		if out, err := runShell(wt, p.Smoke, nil, logPath, 5*time.Minute); err != nil {
+			msg := "The smoke test failed after deploy, so the change was rolled back.\n\n" + tail(out, 1200)
+			if rerr := r.rollback(project, wt, card.Branch, pre, logPath); rerr != nil {
+				msg = "The smoke test failed after deploy and the ROLLBACK FAILED, please check: " + rerr.Error() + "\n\n" + tail(out, 1200)
+			}
+			finish(false, msg)
+			return
+		}
+	}
+	r.store.FinishRun(run, true)
+	r.removeWorktree(project, cardID, card.Branch)
+	r.store.UpdateCard(cardID, func(c *Card) error {
+		c.Status = StatusDone
+		c.Notes = append(c.Notes, Note{At: now(), From: "agent", Text: "Shipped: merged into " + base + deployedSuffix(p) + "."})
+		return nil
+	})
+}
+
+func deployedSuffix(p *Profile) string {
+	if p != nil && p.Deploy != "" {
+		return ", deployed and smoke-tested"
+	}
+	return ""
+}
+
+func (r *Runner) rollback(project Project, wt, branch, pre, logPath string) error {
+	if out, err := gitLogged(logPath, wt, "revert", "--no-edit", pre+"..HEAD"); err != nil {
+		return fmt.Errorf("git revert: %s", tail(out, 300))
+	}
+	if err := advanceBase(project, branch, logPath); err != nil {
+		return err
+	}
+	if err := pushIfRemote(project, logPath); err != nil {
+		return err
+	}
+	if p := project.Profile; p != nil && p.Deploy != "" {
+		if out, err := runShell(wt, p.Deploy, nil, logPath, shellTimeout); err != nil {
+			return fmt.Errorf("redeploy: %s", tail(out, 300))
+		}
+	}
+	return nil
+}
+
+// advanceBase fast-forwards the base branch to the card branch without touching other work.
+func advanceBase(project Project, branch, logPath string) error {
+	base := project.BaseBranch
+	cur, _ := git(project.Path, "rev-parse", "--abbrev-ref", "HEAD")
+	if strings.TrimSpace(cur) == base {
+		dirty, _ := git(project.Path, "status", "--porcelain", "--untracked-files=no")
+		if strings.TrimSpace(dirty) != "" {
+			return fmt.Errorf("%s has uncommitted changes on %s. Commit or stash them, then approve again", project.Path, base)
+		}
+		if out, err := gitLogged(logPath, project.Path, "merge", "--ff-only", branch); err != nil {
+			return fmt.Errorf("couldn't fast-forward %s: %s", base, tail(out, 300))
+		}
+		return nil
+	}
+	if out, err := gitLogged(logPath, project.Path, "fetch", ".", branch+":"+base); err != nil {
+		return fmt.Errorf("couldn't fast-forward %s: %s", base, tail(out, 300))
+	}
+	return nil
+}
+
+func pushIfRemote(project Project, logPath string) error {
+	remotes, _ := git(project.Path, "remote")
+	if !strings.Contains("\n"+remotes, "\norigin") {
+		return nil
+	}
+	out, err := gitLogged(logPath, project.Path, "push", "origin", project.BaseBranch)
+	if err != nil {
+		return errors.New(tail(out, 300))
+	}
+	return nil
+}
+
+func (r *Runner) removeWorktree(project Project, cardID, branch string) {
+	_, _ = git(project.Path, "worktree", "remove", "--force", r.worktreePath(cardID))
+	if branch != "" {
+		_, _ = git(project.Path, "branch", "-D", branch)
+	}
+}
+
+// Discard removes a card's worktree and branch (card deleted or archived without shipping).
+func (r *Runner) Discard(card Card) {
+	r.StopPreview(card.ID)
+	if project, err := r.store.Project(card.ProjectID); err == nil {
+		r.removeWorktree(project, card.ID, card.Branch)
+	}
+}
+
+// ---------------------------------------------------------------- preview & native apps
+
+func (r *Runner) Preview(card Card) (string, error) {
+	project, err := r.store.Project(card.ProjectID)
+	if err != nil {
+		return "", err
+	}
+	p := project.Profile
+	if p == nil || p.Kind != "web" || p.Start == "" {
+		return "", errors.New("this project has no web start command")
+	}
+	wt := r.worktreePath(card.ID)
+	if _, err := os.Stat(wt); err != nil {
+		return "", errors.New("the card's worktree no longer exists")
+	}
+	r.StopPreview(card.ID)
+	port, err := freePort()
+	if err != nil {
+		return "", err
+	}
+	logPath := filepath.Join(r.dataDir, "worktrees", card.ID+"-preview.log")
+	srv, url, err := startServer(wt, p, port, logPath)
+	if err != nil {
+		return "", err
+	}
+	r.mu.Lock()
+	r.previews[card.ID] = srv
+	r.mu.Unlock()
+	time.AfterFunc(30*time.Minute, func() { r.StopPreview(card.ID) })
+	return url, nil
+}
+
+func (r *Runner) StopPreview(cardID string) {
+	r.mu.Lock()
+	srv := r.previews[cardID]
+	delete(r.previews, cardID)
+	r.mu.Unlock()
+	if srv != nil {
+		killGroup(srv)
+	}
+}
+
+// ---------------------------------------------------------------- card state helpers
+
+func (r *Runner) fail(cardID, msg string) {
+	r.store.UpdateCard(cardID, func(c *Card) error {
+		c.Status, c.Failure = StatusNeedsYou, msg
+		c.Notes = append(c.Notes, Note{At: now(), From: "agent", Text: firstLine(msg)})
+		return nil
+	})
+}
+
+func (r *Runner) ask(cardID, question string) {
+	r.store.UpdateCard(cardID, func(c *Card) error {
+		c.Status, c.Question = StatusNeedsYou, question
+		c.Notes = append(c.Notes, Note{At: now(), From: "agent", Text: question})
+		return nil
+	})
+}
+
+func (r *Runner) note(cardID, text string) {
+	r.store.UpdateCard(cardID, func(c *Card) error {
+		c.Notes = append(c.Notes, Note{At: now(), From: "agent", Text: text})
+		return nil
+	})
+}
+
+func (r *Runner) logPath(runID string) string {
+	_ = os.MkdirAll(r.runDir(runID), 0o700)
+	return filepath.Join(r.runDir(runID), "log.txt")
+}
+
+func (r *Runner) runAgent(cardID, step string, choice AgentChoice, dir, prompt string) error {
+	run, err := r.store.StartRun(cardID, step, choice)
+	if err != nil {
+		return err
+	}
+	cmd := agentCommand(choice, dir, prompt)
+	out, err := runLogged(cmd, r.logPath(run.ID), agentTimeout)
+	r.store.FinishRun(run, err == nil)
+	if err != nil {
+		return fmt.Errorf("%s (%s) failed: %v\n\n%s", choice.Provider, step, err, tail(out, 1500))
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------- process helpers
+
+func git(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func gitLogged(logPath, dir string, args ...string) (string, error) {
+	out, err := git(dir, args...)
+	appendLog(logPath, "$ git "+strings.Join(args, " ")+"\n"+out)
+	return out, err
+}
+
+func commitLeftovers(wt, title string) error {
+	status, err := git(wt, "status", "--porcelain")
+	if err != nil {
+		return fmt.Errorf("git status: %s", status)
+	}
+	if strings.TrimSpace(status) == "" {
+		return nil
+	}
+	if out, err := git(wt, "add", "-A"); err != nil {
+		return fmt.Errorf("git add: %s", out)
+	}
+	if out, err := git(wt, "commit", "-m", "nightshift: "+title); err != nil {
+		return fmt.Errorf("git commit: %s", out)
+	}
+	return nil
+}
+
+func excludeResultFile(repo string) error {
+	dir, err := git(repo, "rev-parse", "--git-common-dir")
+	if err != nil {
+		return err
+	}
+	dir = strings.TrimSpace(dir)
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(repo, dir)
+	}
+	path := filepath.Join(dir, "info", "exclude")
+	b, _ := os.ReadFile(path)
+	if strings.Contains(string(b), resultFile) {
+		return nil
+	}
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.WriteString("\n" + resultFile + "\n")
+	return err
+}
+
+// runLogged runs cmd in its own process group, appends its output to logPath and returns it.
+func runLogged(cmd *exec.Cmd, logPath string, timeout time.Duration) (string, error) {
+	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "\n$ %s   (in %s, %s)\n", describe(cmd), cmd.Dir, time.Now().Format(time.RFC3339))
+	var buf strings.Builder
+	w := io.MultiWriter(f, &limitWriter{b: &buf, max: 200_000})
+	cmd.Stdout, cmd.Stderr = w, w
+	cmd.Stdin = nil
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		fmt.Fprintf(f, "start failed: %v\n", err)
+		return "", err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err = <-done:
+	case <-time.After(timeout):
+		killGroup(cmd)
+		err = fmt.Errorf("timed out after %s", timeout)
+		<-done
+	}
+	if err != nil {
+		fmt.Fprintf(f, "→ %v\n", err)
+	}
+	return buf.String(), err
+}
+
+func runShell(dir, script string, env []string, logPath string, timeout time.Duration) (string, error) {
+	cmd := exec.Command("/bin/zsh", "-c", script)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+	return runLogged(cmd, logPath, timeout)
+}
+
+func describe(cmd *exec.Cmd) string {
+	parts := []string{filepath.Base(cmd.Path)}
+	for _, a := range cmd.Args[1:] {
+		if len(a) > 80 {
+			a = a[:80] + "…"
+		}
+		a = strings.ReplaceAll(a, "\n", " ")
+		parts = append(parts, a)
+	}
+	return strings.Join(parts, " ")
+}
+
+func killGroup(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+	time.AfterFunc(5*time.Second, func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+}
+
+func appendLog(path, text string) {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintln(f, text)
+}
+
+type limitWriter struct {
+	b   *strings.Builder
+	max int
+}
+
+func (l *limitWriter) Write(p []byte) (int, error) {
+	if l.b.Len() < l.max {
+		l.b.Write(p)
+	}
+	return len(p), nil
+}
+
+func freePort() (string, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	defer l.Close()
+	return strconv.Itoa(l.Addr().(*net.TCPAddr).Port), nil
+}
+
+// startServer starts the profile's start command on port and waits until the URL answers.
+func startServer(dir string, p *Profile, port, logPath string) (*exec.Cmd, string, error) {
+	cmd := exec.Command("/bin/zsh", "-c", p.Start)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "PORT="+port)
+	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, "", err
+	}
+	fmt.Fprintf(f, "\n$ PORT=%s %s   (in %s)\n", port, p.Start, dir)
+	cmd.Stdout, cmd.Stderr = f, f
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		f.Close()
+		return nil, "", err
+	}
+	go func() { _ = cmd.Wait(); f.Close() }()
+	url := strings.ReplaceAll(p.URL, "$PORT", port)
+	if err := waitForURL(url, 90*time.Second); err != nil {
+		killGroup(cmd)
+		return nil, "", fmt.Errorf("the app didn't start (%s): %v", url, err)
+	}
+	return cmd, url, nil
+}
+
+func waitForURL(url string, timeout time.Duration) error {
+	client := &http.Client{Timeout: 3 * time.Second}
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if resp, err := client.Get(url); err == nil {
+			resp.Body.Close()
+			if resp.StatusCode < 500 {
+				return nil
+			}
+		}
+		time.Sleep(time.Second)
+	}
+	return errors.New("no response")
+}
+
+// captureScreens opens each screen in headless Chrome, runs its script and saves a PNG.
+func captureScreens(base string, screens []Screen, outDir, prefix, logPath string) ([]string, error) {
+	files := []string{}
+	if _, err := os.Stat(chromeBinary); err != nil {
+		return files, errors.New("Google Chrome is needed for screenshots")
+	}
+	opts := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.ExecPath(chromeBinary),
+		chromedp.WindowSize(1440, 900), chromedp.Flag("hide-scrollbars", true))
+	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
+	defer cancelAlloc()
+	browser, cancelBrowser := chromedp.NewContext(alloc)
+	defer cancelBrowser()
+	if err := chromedp.Do(browser, chromedp.Navigate("about:blank")); err != nil {
+		return files, fmt.Errorf("couldn't start Chrome: %v", err)
+	}
+	for i, sc := range screens {
+		url := joinURL(base, sc.Path)
+		buf, err := captureOne(browser, url, sc.Script, logPath)
+		if err != nil {
+			return files, fmt.Errorf("screenshot of %s failed: %v", url, err)
+		}
+		name := fmt.Sprintf("%s-%d.png", prefix, i+1)
+		if err := os.WriteFile(filepath.Join(outDir, name), buf, 0o600); err != nil {
+			return files, err
+		}
+		files = append(files, name)
+	}
+	return files, nil
+}
+
+func captureOne(browser context.Context, url, script, logPath string) ([]byte, error) {
+	tab, cancelTab := chromedp.NewContext(browser)
+	defer cancelTab()
+	ctx, cancel := context.WithTimeout(tab, 60*time.Second)
+	defer cancel()
+	if err := chromedp.Do(ctx, chromedp.EmulateViewport(1440, 900), chromedp.Navigate(url), chromedp.Sleep(800*time.Millisecond)); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(script) != "" {
+		err := chromedp.Do(ctx, chromedp.Evaluate[chromedp.Void]("(async () => {\n"+script+"\n})()", chromedp.EvalAwaitPromise))
+		if err != nil {
+			// Expected for "before" shots, where the new UI doesn't exist yet.
+			appendLog(logPath, "screen script on "+url+" failed: "+err.Error())
+		}
+		_ = chromedp.Do(ctx, chromedp.Sleep(600*time.Millisecond))
+	}
+	buf, err := chromedp.Run(ctx, chromedp.CaptureScreenshot())
+	appendLog(logPath, "captured "+url)
+	return buf, err
+}
+
+func joinURL(base, path string) string {
+	if path == "" {
+		return base
+	}
+	if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
+		return path
+	}
+	return strings.TrimRight(base, "/") + "/" + strings.TrimLeft(path, "/")
+}
+
+func tail(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= n {
+		return s
+	}
+	return "…" + s[len(s)-n:]
+}
+
+func firstLine(s string) string {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return strings.TrimSpace(s[:i])
+	}
+	return s
+}
