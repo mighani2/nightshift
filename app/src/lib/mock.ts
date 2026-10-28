@@ -238,6 +238,8 @@ export async function mockRequest(method: string, path: string, body?: unknown):
   const key = `${method} ${res}${id ? "/:id" : ""}${action ? "/" + action : ""}`;
 
   switch (key) {
+    case "GET health":
+      return { ok: true, name: "Mac Studio" };
     case "GET cards":
       return clone(cards);
     case "POST cards": {

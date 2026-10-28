@@ -1,11 +1,14 @@
-import { FolderGit2, Flame, Moon, Pause, Plus, Settings2 } from "lucide-react";
+import { useState } from "react";
+import { FolderGit2, Flame, Monitor, Moon, Pause, Plus, Settings2 } from "lucide-react";
 import { motion } from "motion/react";
-import { api, type ProviderUsage, type UsageWindow } from "@/lib/api";
+import { api, type ProviderUsage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { formatReset, hoursUntil, isWeekly, PROVIDER_COLOR } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ConnectionDialog } from "./ConnectionDialog";
 
 interface Props {
   onNewCard: () => void;
@@ -14,7 +17,8 @@ interface Props {
 }
 
 export function Header({ onNewCard, onProjects, onSettings }: Props) {
-  const { usage, providers, settings, run, refreshMeta } = useStore();
+  const { usage, providers, settings, daemonName, run, refreshMeta } = useStore();
+  const [connectionOpen, setConnectionOpen] = useState(false);
 
   const togglePause = async () => {
     if (!settings) return;
@@ -37,15 +41,25 @@ export function Header({ onNewCard, onProjects, onSettings }: Props) {
         <span data-tauri-drag-region className="text-[15px] font-semibold tracking-tight">
           Nightshift
         </span>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              onClick={() => setConnectionOpen(true)}
+              className="ml-1 flex h-7 max-w-56 items-center gap-1.5 rounded-full border border-foreground/[0.1] bg-card px-2.5 text-xs font-medium transition-colors hover:border-foreground/20"
+            >
+              <Monitor className="size-3.5 shrink-0 text-violet" />
+              <span className="truncate">{daemonName || "…"}</span>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Cards run on this Mac. Click to switch.</TooltipContent>
+        </Tooltip>
       </div>
 
       <div
         data-tauri-drag-region
-        className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden [mask-image:linear-gradient(to_right,black_92%,transparent)]"
+        className="flex min-w-0 flex-1 items-center overflow-hidden"
       >
-        {usage?.providers.map((p) => (
-          <ProviderMeter key={p.provider} usage={p} name={providers.find((x) => x.id === p.provider)?.name ?? p.provider} />
-        ))}
+        {usage && <UsageMeters usage={usage.providers} names={(id) => providers.find((x) => x.id === id)?.name ?? id} />}
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
@@ -95,87 +109,130 @@ export function Header({ onNewCard, onProjects, onSettings }: Props) {
           <TooltipContent>⌘N</TooltipContent>
         </Tooltip>
       </div>
+      <ConnectionDialog open={connectionOpen} onOpenChange={setConnectionOpen} />
     </header>
   );
 }
 
-function ProviderMeter({ usage, name }: { usage: ProviderUsage; name: string }) {
-  const weekly = usage.windows.find((w) => isWeekly(w.name));
-  // Expiring: weekly quota resets within 12 h while more than 30 % is still unused.
-  const expiring = !!weekly && hoursUntil(weekly.resetsAt) <= 12 && 100 - weekly.usedPercent > 30;
+/** Most used window first: that's the limit that stops a provider. */
+const tightest = (u: ProviderUsage) => [...u.windows].sort((a, b) => b.usedPercent - a.usedPercent)[0];
 
+// Expiring: weekly quota resets within 12 h while more than 30 % is still unused.
+function expiringWeekly(u: ProviderUsage) {
+  const weekly = u.windows.find((w) => isWeekly(w.name));
+  return weekly && hoursUntil(weekly.resetsAt) <= 12 && 100 - weekly.usedPercent > 30 ? weekly : undefined;
+}
+
+const usageColor = (pct: number) => (pct >= 85 ? "var(--destructive)" : pct >= 60 ? "var(--amber)" : "var(--violet)");
+
+/** One compact pill per provider; the details live in a popover so the header stays short as providers are added. */
+function UsageMeters({ usage, names }: { usage: ProviderUsage[]; names: (id: string) => string }) {
   return (
-    <div
+    <Popover>
+      <PopoverTrigger asChild>
+        <button className="flex min-w-0 items-center gap-1.5 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+          {usage.map((u) => (
+            <ProviderPill key={u.provider} usage={u} name={names(u.provider)} />
+          ))}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-[380px] p-0">
+        <div className="border-b px-4 py-3">
+          <p className="text-sm font-semibold">Quota</p>
+          <p className="text-xs text-muted-foreground">Cards only start while a provider has quota left.</p>
+        </div>
+        <div className="flex flex-col divide-y">
+          {usage.map((u) => (
+            <ProviderDetails key={u.provider} usage={u} name={names(u.provider)} />
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function ProviderPill({ usage, name }: { usage: ProviderUsage; name: string }) {
+  const top = usage.available ? tightest(usage) : undefined;
+  const expiring = !!expiringWeekly(usage);
+  return (
+    <span
       className={cn(
-        "flex h-7 shrink-0 items-center gap-2 rounded-full border px-2.5 transition-colors",
-        expiring ? "border-amber/40 bg-amber/[0.08] shadow-[0_0_20px_-6px] shadow-amber/50" : "border-foreground/[0.06] bg-foreground/[0.025]",
+        "flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors hover:border-foreground/20",
+        expiring ? "border-amber/40 bg-amber/[0.08]" : "border-foreground/[0.1] bg-card",
       )}
     >
-      <span className="flex items-center gap-1.5 text-xs font-medium">
-        <span className="size-1.5 rounded-full" style={{ background: PROVIDER_COLOR[usage.provider] }} />
-        {name}
-      </span>
-      {!usage.available ? (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="text-[11px] text-muted-foreground">unavailable</span>
-          </TooltipTrigger>
-          {usage.error && <TooltipContent>{usage.error}</TooltipContent>}
-        </Tooltip>
+      <span className="size-1.5 rounded-full" style={{ background: PROVIDER_COLOR[usage.provider] }} />
+      {name}
+      {top ? (
+        <>
+          <Ring pct={top.usedPercent} />
+          <span className="text-muted-foreground tabular-nums">{Math.round(top.usedPercent)}%</span>
+        </>
       ) : (
-        usage.windows.map((w) => <WindowMeter key={w.name} w={w} provider={name} />)
+        <span className="text-muted-foreground">–</span>
       )}
+      {expiring && <Flame className="size-3.5 text-amber" />}
+    </span>
+  );
+}
+
+function ProviderDetails({ usage, name }: { usage: ProviderUsage; name: string }) {
+  const expiring = expiringWeekly(usage);
+  return (
+    <div className="flex flex-col gap-2.5 px-4 py-3">
+      <p className="flex items-center gap-2 text-sm font-medium">
+        <span className="size-2 rounded-full" style={{ background: PROVIDER_COLOR[usage.provider] }} />
+        {name}
+      </p>
+      {!usage.available && <p className="text-xs text-muted-foreground">{usage.error || "No quota data."} Runs only during quiet hours.</p>}
+      {usage.windows.map((w) => {
+        const pct = Math.max(0, Math.min(100, w.usedPercent));
+        const reset = formatReset(w.resetsAt);
+        return (
+          <div key={w.name} className="flex flex-col gap-1">
+            <div className="flex items-baseline justify-between text-xs">
+              <span className="font-medium capitalize">{w.name}</span>
+              <span className="text-muted-foreground tabular-nums">
+                {Math.round(pct)}% used{reset && ` · resets ${reset}`}
+              </span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+              <div className="h-full rounded-full transition-[width] duration-700" style={{ width: `${pct}%`, background: usageColor(pct) }} />
+            </div>
+          </div>
+        );
+      })}
       {expiring && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="flex items-center gap-1 text-[11px] font-medium text-amber">
-              <Flame className="size-3" /> expiring
-            </span>
-          </TooltipTrigger>
-          <TooltipContent>
-            {100 - weekly!.usedPercent}% of the weekly quota resets unused in {Math.max(1, Math.round(hoursUntil(weekly!.resetsAt)))} h
-          </TooltipContent>
-        </Tooltip>
+        <p className="flex items-center gap-1.5 text-xs font-medium text-amber">
+          <Flame className="size-3.5" />
+          {100 - Math.round(expiring.usedPercent)}% of the weekly quota resets unused in {Math.max(1, Math.round(hoursUntil(expiring.resetsAt)))} h,
+          so queued cards run now.
+        </p>
       )}
     </div>
   );
 }
 
-function WindowMeter({ w, provider }: { w: UsageWindow; provider: string }) {
-  const pct = Math.max(0, Math.min(100, w.usedPercent));
-  const color = pct >= 85 ? "var(--destructive)" : pct >= 60 ? "var(--amber)" : "var(--violet)";
-  const reset = formatReset(w.resetsAt);
+function Ring({ pct }: { pct: number }) {
+  const p = Math.max(0, Math.min(100, pct));
   const r = 6.5;
   const c = 2 * Math.PI * r;
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="flex items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
-          <svg viewBox="0 0 16 16" className="size-4 -rotate-90">
-            <circle cx="8" cy="8" r={r} fill="none" stroke="currentColor" strokeOpacity={0.15} strokeWidth={2.5} />
-            <motion.circle
-              cx="8"
-              cy="8"
-              r={r}
-              fill="none"
-              stroke={color}
-              strokeWidth={2.5}
-              strokeLinecap="round"
-              strokeDasharray={c}
-              initial={{ strokeDashoffset: c }}
-              animate={{ strokeDashoffset: c * (1 - pct / 100) }}
-              transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
-            />
-          </svg>
-          <span>
-            <span className="text-foreground/80">{w.name}</span> {Math.round(pct)}%
-          </span>
-          {reset && <span className="text-muted-foreground">· {reset}</span>}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>
-        {provider} · {w.name} {Math.round(pct)}% used{reset ? ` · resets ${reset}` : ""}
-      </TooltipContent>
-    </Tooltip>
+    <svg viewBox="0 0 16 16" className="size-4 -rotate-90">
+      <circle cx="8" cy="8" r={r} fill="none" stroke="currentColor" strokeOpacity={0.15} strokeWidth={2.5} />
+      <motion.circle
+        cx="8"
+        cy="8"
+        r={r}
+        fill="none"
+        stroke={usageColor(p)}
+        strokeWidth={2.5}
+        strokeLinecap="round"
+        strokeDasharray={c}
+        initial={{ strokeDashoffset: c }}
+        animate={{ strokeDashoffset: c * (1 - p / 100) }}
+        transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
+      />
+    </svg>
   );
 }

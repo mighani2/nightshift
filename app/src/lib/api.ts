@@ -272,6 +272,7 @@ export const api = {
   updateProject: (id: string, patch: ProjectPatch) => request<Project>("PATCH", `/api/projects/${enc(id)}`, patch),
   deleteProject: (id: string) => request<{ ok: true }>("DELETE", `/api/projects/${enc(id)}`),
 
+  health: () => request<{ ok: boolean; name?: string }>("GET", "/api/health"),
   usage: () => request<Usage>("GET", "/api/usage"),
   providers: () => request<ProviderInfo[]>("GET", "/api/providers"),
   settings: () => request<Settings>("GET", "/api/settings"),

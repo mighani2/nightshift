@@ -29,7 +29,9 @@ var allowedOrigins = map[string]bool{
 
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { ok(w) })
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"ok": true, "name": computerName()})
+	})
 
 	mux.HandleFunc("GET /api/cards", a.listCards)
 	mux.HandleFunc("POST /api/cards", a.createCard)

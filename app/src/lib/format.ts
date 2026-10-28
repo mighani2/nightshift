@@ -62,7 +62,7 @@ export function formatReset(iso: string | null): string {
   const diff = d.getTime() - Date.now();
   if (diff <= 0) return "now";
   if (diff < 24 * 3600_000) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-  if (diff < 7 * 24 * 3600_000) return d.toLocaleDateString([], { weekday: "short" });
+  if (diff < 7 * 24 * 3600_000) return d.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false });
   return d.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { api, ApiError, DaemonUnavailableError, resetToken, type Card, type Project, type ProviderInfo, type Settings, type Usage } from "./api";
+import { api, ApiError, DaemonUnavailableError, getRemote, resetToken, type Card, type Project, type ProviderInfo, type Settings, type Usage } from "./api";
 
 type Connection = "connecting" | "ok" | "down";
 
@@ -12,6 +12,8 @@ interface Store {
   providers: ProviderInfo[];
   settings: Settings | null;
   usage: Usage | null;
+  /** Name of the Mac whose daemon the app talks to, i.e. where cards run. */
+  daemonName: string;
   /** Replace or insert one card locally (after a mutation returned it). */
   putCard: (c: Card) => void;
   setCards: (fn: (cards: Card[]) => Card[]) => void;
@@ -40,6 +42,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
+  const [daemonName, setDaemonName] = useState("");
   const hold = useRef(false);
   const connRef = useRef<Connection>("connecting");
 
@@ -55,7 +58,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const refreshMeta = useCallback(async () => {
     try {
-      const [p, pr, s] = await Promise.all([api.projects(), api.providers(), api.settings()]);
+      const [p, pr, s, h] = await Promise.all([api.projects(), api.providers(), api.settings(), api.health()]);
+      setDaemonName(h?.name || getRemote()?.name || "This Mac");
       setProjects(p ?? []);
       setProviders(pr ?? []);
       setSettings(s);
@@ -134,6 +138,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       projects,
       providers,
       settings,
+      daemonName,
       usage,
       putCard,
       setCards: setCardsState,
@@ -143,7 +148,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       holdPolling: (h) => (hold.current = h),
       run,
     }),
-    [connection, downReason, cards, projects, providers, settings, usage, putCard, refreshCards, refreshMeta, retryConnection, run],
+    [connection, downReason, cards, projects, providers, settings, daemonName, usage, putCard, refreshCards, refreshMeta, retryConnection, run],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

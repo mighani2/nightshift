@@ -62,6 +62,15 @@ func applyRemoteAccess(on bool) error {
 	return nil
 }
 
+// computerName is the Mac's name from System Settings → General → Sharing, shown in the app's header.
+var computerName = sync.OnceValue(func() string {
+	if out, err := exec.Command("scutil", "--get", "ComputerName").Output(); err == nil && len(strings.TrimSpace(string(out))) > 0 {
+		return strings.TrimSpace(string(out))
+	}
+	h, _ := os.Hostname()
+	return strings.TrimSuffix(h, ".local")
+})
+
 // tailnetOwner caches this Mac's Tailscale login for a few minutes.
 type tailnetOwner struct {
 	mu    sync.Mutex
