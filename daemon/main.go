@@ -65,6 +65,12 @@ func serve() {
 	sched := &Scheduler{store: store, runner: runner, usage: usage}
 	go sched.Loop()
 
+	if store.Settings().RemoteAccess {
+		if err := applyRemoteAccess(true); err != nil {
+			log.Printf("remote access: %v", err)
+		}
+	}
+
 	api := &API{store: store, runner: runner, usage: usage, token: token, dataDir: dir}
 	log.Printf("nightshiftd listening on http://%s (data: %s)", listenAddr, dir)
 	must(http.ListenAndServe(listenAddr, api.Handler()))

@@ -82,6 +82,10 @@ Grok from `https://cli-chat-proxy.grok.com/v1/billing?format=credits` (token fro
 Base `http://127.0.0.1:47777`. Every request needs header `X-Nightshift-Token: <token>`;
 the token is the content of `~/Library/Application Support/Nightshift/token` (the Tauri side
 reads it via the `daemon_token` command). CORS allows only the Tauri origins and `http://localhost:1420`.
+With `remoteAccess` on, the daemon runs `tailscale serve --bg --https=47777 http://127.0.0.1:47777` and
+accepts requests without the token when `tailscale serve` proxied them for the same Tailscale login as
+this Mac's own (`Tailscale-User-Login` header, loopback peer). The app finds such Macs via the
+`tailnet_macs` command (`tailscale status --json`, online macOS peers).
 All JSON is camelCase. Times are RFC 3339 strings. Errors: `{ "error": "message" }` with a 4xx/5xx status.
 
 ### Types (TypeScript)

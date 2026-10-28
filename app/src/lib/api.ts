@@ -107,6 +107,7 @@ export interface Settings {
   maxParallel: number;
   burnHoursBeforeReset: number;
   paused: boolean;
+  remoteAccess: boolean;
 }
 
 export interface NewCard {
@@ -125,22 +126,42 @@ export type ProjectPatch = { name?: string; baseBranch?: string; profile?: Profi
 const LOCAL_URL = "http://127.0.0.1:47777";
 const REMOTE_KEY = "nightshift.remote";
 
-/** A daemon on another Mac, reached through `tailscale serve`. Null means the daemon on this Mac. */
-export type Remote = { url: string; token: string };
+/**
+ * A daemon on another Mac, reached through its `tailscale serve` address. It trusts requests from the
+ * owner's Tailscale login, so no token is needed. Null means the daemon on this Mac.
+ */
+export type Remote = { url: string; name: string };
 
 export function getRemote(): Remote | null {
   try {
     const r = JSON.parse(localStorage.getItem(REMOTE_KEY) ?? "null");
-    return r?.url && r?.token ? r : null;
+    return r?.url && r?.name ? r : null;
   } catch {
     return null;
   }
 }
 
 export function setRemote(r: Remote | null) {
-  if (r) localStorage.setItem(REMOTE_KEY, JSON.stringify({ url: r.url.trim().replace(/\/+$/, ""), token: r.token.trim() }));
+  if (r) localStorage.setItem(REMOTE_KEY, JSON.stringify(r));
   else localStorage.removeItem(REMOTE_KEY);
   resetToken();
+}
+
+export type TailnetMac = { name: string; host: string };
+
+/** The other Macs on this Mac's tailnet that are online. */
+export const tailnetMacs = () => invoke<TailnetMac[]>("tailnet_macs");
+
+export const remoteUrl = (host: string) => `https://${host}:47777`;
+
+/** True when Nightshift answers on that Mac and lets this one in. */
+export async function canConnect(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${url}/api/settings`, { signal: AbortSignal.timeout(5000) });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 export function daemonUrl(): string {
@@ -174,8 +195,7 @@ let token: string | null = null;
 async function getToken(): Promise<string> {
   if (token) return token;
   if (MOCK) return (token = "mock");
-  const remote = getRemote();
-  if (remote) return (token = remote.token);
+  if (getRemote()) return ""; // the other Mac trusts the Tailscale login instead
   if (!isTauri()) {
     const envToken = import.meta.env.VITE_NIGHTSHIFT_TOKEN as string | undefined;
     if (envToken) return (token = envToken);

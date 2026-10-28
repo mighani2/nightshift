@@ -108,6 +108,7 @@ type Settings struct {
 	MaxParallel          int  `json:"maxParallel"`
 	BurnHoursBeforeReset int  `json:"burnHoursBeforeReset"`
 	Paused               bool `json:"paused"`
+	RemoteAccess         bool `json:"remoteAccess"` // serve this daemon to the owner's other Macs over Tailscale
 }
 
 func defaultSettings() Settings {

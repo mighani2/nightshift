@@ -177,6 +177,7 @@ let settings: Settings = {
   maxParallel: 1,
   burnHoursBeforeReset: 12,
   paused: false,
+  remoteAccess: false,
 };
 
 const usage = (): Usage => ({

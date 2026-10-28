@@ -34,7 +34,9 @@ export function DaemonDown() {
         <h1 className="text-2xl font-semibold tracking-tight">{connecting ? "Connecting…" : remote ? "Other Mac not reachable" : "Daemon not running"}</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
           {remote
-            ? `Nightshift can't reach ${remote.url}${downReason === "token" ? " with this token" : ""}. Check that the other Mac is awake and on Tailscale.`
+            ? downReason === "token"
+              ? `${remote.name} doesn't let this Mac in. Check that Remote access is still on in Nightshift's settings there.`
+              : `Nightshift can't reach ${remote.name}. Check that it's awake and on Tailscale.`
             : downReason === "token" && !connecting
             ? "Nightshift couldn't read the daemon's token. Install or start the daemon once and it will create one."
             : "The app talks to nightshiftd on 127.0.0.1:47777. Start it once and it keeps running in the background, even when this window is closed."}

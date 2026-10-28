@@ -82,7 +82,8 @@ func (a *API) middleware(next http.Handler) http.Handler {
 			if got == "" && strings.HasPrefix(r.URL.Path, "/api/files/") {
 				got = r.URL.Query().Get("token")
 			}
-			if subtle.ConstantTimeCompare([]byte(got), []byte(a.token)) != 1 {
+			remote := a.store.Settings().RemoteAccess && fromOwnerDevice(r)
+			if !remote && subtle.ConstantTimeCompare([]byte(got), []byte(a.token)) != 1 {
 				httpError(w, http.StatusUnauthorized, "missing or wrong token")
 				return
 			}
@@ -510,6 +511,12 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	st.MaxReview = max(st.MaxReview, 1)
 	st.MaxParallel = max(st.MaxParallel, 1)
 	st.BurnHoursBeforeReset = max(st.BurnHoursBeforeReset, 0)
+	if st.RemoteAccess != a.store.Settings().RemoteAccess {
+		if err := applyRemoteAccess(st.RemoteAccess); err != nil {
+			httpError(w, 400, err.Error())
+			return
+		}
+	}
 	if err := a.store.SaveSettings(st); err != nil {
 		httpError(w, 500, err.Error())
 		return

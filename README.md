@@ -34,16 +34,16 @@ Requirements: the `claude`, `codex` and `grok` CLIs logged in to your subscripti
 
 ## Using it from another Mac
 
-Run the daemon on one Mac only (the one that stays awake at night) and publish it to your tailnet there:
+Run the daemon on one Mac only (the one that stays awake at night). Both Macs need Tailscale with the
+same account, and HTTPS certificates enabled for the tailnet.
 
-```sh
-tailscale serve --bg 47777                       # https://<mac>.<tailnet>.ts.net, tailnet only
-cat ~/Library/Application\ Support/Nightshift/token
-```
+1. On the daemon Mac: Settings → **Remote access** on. Nightshift runs `tailscale serve` for you
+   (`https://<mac>.<tailnet>.ts.net:47777`, tailnet only).
+2. On the other Mac: open the app → **Use another Mac** (or Settings → Connection) → pick that Mac.
 
-On any other Mac open the app, go to Settings → Connection → Another Mac, and enter that address and token.
-Board, new cards and reviews then all go to the daemon Mac. Open preview, Open app and the folder
-picker only work on the daemon Mac itself; type project paths as they are on that Mac.
+No token to copy: the daemon lets in requests that Tailscale marks as coming from your own login.
+Open preview, Open app and the folder picker only work on the daemon Mac itself; type project paths
+as they are on that Mac.
 
 ## Projects
 

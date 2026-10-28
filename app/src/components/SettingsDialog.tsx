@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bot, Clock, Gauge, Hammer, Loader2, Network, ShieldCheck } from "lucide-react";
+import { Bot, Clock, Gauge, Hammer, Loader2, Network, ShieldCheck, Wifi } from "lucide-react";
 import { api, getRemote, type Settings } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
@@ -112,12 +112,25 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             <Switch checked={draft.paused} onCheckedChange={(paused) => set({ paused })} />
           </label>
 
+          {!getRemote() && (
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-3">
+              <span className="flex items-center gap-2.5">
+                <Wifi className="size-4 text-muted-foreground" />
+                <span>
+                  <span className="block text-sm font-medium">Remote access</span>
+                  <span className="block text-xs text-muted-foreground">Let your other Macs on Tailscale use the night shift on this Mac.</span>
+                </span>
+              </span>
+              <Switch checked={draft.remoteAccess} onCheckedChange={(remoteAccess) => set({ remoteAccess })} />
+            </label>
+          )}
+
           <div className="mb-1 flex items-center justify-between rounded-xl border border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-3">
             <span className="flex min-w-0 items-center gap-2.5">
               <Network className="size-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0">
                 <span className="block text-sm font-medium">Connection</span>
-                <span className="block truncate text-xs text-muted-foreground">{getRemote()?.url ?? "This Mac"}</span>
+                <span className="block truncate text-xs text-muted-foreground">{getRemote()?.name ?? "This Mac"}</span>
               </span>
             </span>
             <Button variant="secondary" size="sm" onClick={() => setConnectionOpen(true)}>
