@@ -74,7 +74,8 @@ Grok reads `~/.grok/models_cache.json`.
 
 Usage: Claude from `https://api.anthropic.com/api/oauth/usage` (token from the Keychain item
 `Claude Code-credentials`), Codex from the newest `rate_limits` in `~/.codex/sessions/**/*.jsonl`,
-Grok: not available locally yet (reported as `available: false`).
+Grok from `https://cli-chat-proxy.grok.com/v1/billing?format=credits` (token from the grok CLI login in
+`~/.grok/auth.json`; an `XAI_API_KEY` login has no quota and is reported as `available: false`).
 
 ## HTTP API (contract between app and daemon)
 
@@ -199,5 +200,5 @@ The app polls `/api/cards` every 3 s and `/api/usage` every 60 s.
 
 ## Not in the MVP
 
-Learning usage patterns (fixed quiet hours for now), a clip/video of the change, Grok usage,
+Learning usage patterns (fixed quiet hours for now), a clip/video of the change,
 menu-bar usage display, auto-spec writing for vague cards, waking the Mac (`pmset`).

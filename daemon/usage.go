@@ -50,7 +50,7 @@ func (u *UsageService) Get() Usage {
 		return u.cached
 	}
 	u.cached = Usage{
-		Providers: []ProviderUsage{claudeUsage(), codexUsage(), {Provider: "grok", Error: "No local usage source for Grok yet", Windows: []UsageWindow{}}},
+		Providers: []ProviderUsage{claudeUsage(), codexUsage(), grokUsage()},
 		UpdatedAt: now(),
 	}
 	u.at = time.Now()
@@ -205,4 +205,60 @@ func codexUsage() ProviderUsage {
 		pu.Windows = append(pu.Windows, win)
 	}
 	return pu
+}
+
+// grokUsage reads the billing endpoint the grok CLI uses, with its saved login.
+func grokUsage() ProviderUsage {
+	raw, err := os.ReadFile(homePath(".grok", "auth.json"))
+	if err != nil {
+		return failed("grok", errors.New("Grok login not found (run grok once to sign in)"))
+	}
+	var creds map[string]struct {
+		Key      string `json:"key"`
+		AuthMode string `json:"auth_mode"`
+	}
+	if err := json.Unmarshal(raw, &creds); err != nil {
+		return failed("grok", errors.New("cannot read Grok credentials"))
+	}
+	cred, ok := creds["https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828"]
+	if !ok {
+		cred = creds["https://accounts.x.ai/sign-in"]
+	}
+	if cred.Key == "" || cred.AuthMode == "api_key" {
+		return failed("grok", errors.New("Grok uses an API key, which has no subscription quota"))
+	}
+	req, _ := http.NewRequest("GET", "https://cli-chat-proxy.grok.com/v1/billing?format=credits", nil)
+	req.Header.Set("Authorization", "Bearer "+cred.Key)
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		return failed("grok", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return failed("grok", fmt.Errorf("billing endpoint returned %s (open grok once to refresh the login)", resp.Status))
+	}
+	var body struct {
+		Config struct {
+			CreditUsagePercent *float64 `json:"creditUsagePercent"`
+			CurrentPeriod      struct {
+				Type string  `json:"type"`
+				End  *string `json:"end"`
+			} `json:"currentPeriod"`
+		} `json:"config"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return failed("grok", err)
+	}
+	period := body.Config.CurrentPeriod
+	name := strings.ToLower(strings.TrimPrefix(period.Type, "USAGE_PERIOD_TYPE_"))
+	if name == "" {
+		name = "subscription"
+	}
+	used := 0.0 // no percent yet means nothing used in this period
+	if body.Config.CreditUsagePercent != nil {
+		used = *body.Config.CreditUsagePercent
+	}
+	return ProviderUsage{Provider: "grok", Available: true, Windows: []UsageWindow{
+		{Name: name, UsedPercent: used, ResetsAt: normalizeTime(period.End)},
+	}}
 }

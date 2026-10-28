@@ -200,7 +200,7 @@ const usage = (): Usage => ({
         { name: "weekly", usedPercent: 48, resetsAt: iso(60 * 72) },
       ],
     },
-    { provider: "grok", available: false, error: "not available locally", windows: [] },
+    { provider: "grok", available: true, error: "", windows: [{ name: "weekly", usedPercent: 50, resetsAt: iso(60 * 31) }] },
   ],
 });
 

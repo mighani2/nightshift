@@ -65,7 +65,7 @@ func (s *Scheduler) allowed(provider string, st Settings, t time.Time) (bool, st
 	u := s.usage.For(provider)
 	quiet := inQuietHours(st.QuietHours.Start, st.QuietHours.End, t)
 	if !u.Available {
-		// No quota data (e.g. Grok): only use it during quiet hours.
+		// No quota data (e.g. a CLI not logged in): only use it during quiet hours.
 		return quiet, "quiet hours, no quota data"
 	}
 	burn := false
