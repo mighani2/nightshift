@@ -125,29 +125,23 @@ function expiringWeekly(u: ProviderUsage) {
 
 const usageColor = (pct: number) => (pct >= 85 ? "var(--destructive)" : pct >= 60 ? "var(--amber)" : "var(--violet)");
 
-/** One compact pill per provider; the details live in a popover so the header stays short as providers are added. */
+/** One compact pill per provider; each opens its own details, so the header stays short as providers are added. */
 function UsageMeters({ usage, names }: { usage: ProviderUsage[]; names: (id: string) => string }) {
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <button className="flex min-w-0 items-center gap-1.5 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-          {usage.map((u) => (
-            <ProviderPill key={u.provider} usage={u} name={names(u.provider)} />
-          ))}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-[380px] p-0">
-        <div className="border-b px-4 py-3">
-          <p className="text-sm font-semibold">Quota</p>
-          <p className="text-xs text-muted-foreground">Cards only start while a provider has quota left.</p>
-        </div>
-        <div className="flex flex-col divide-y">
-          {usage.map((u) => (
-            <ProviderDetails key={u.provider} usage={u} name={names(u.provider)} />
-          ))}
-        </div>
-      </PopoverContent>
-    </Popover>
+    <div className="flex min-w-0 items-center gap-1.5">
+      {usage.map((u) => (
+        <Popover key={u.provider}>
+          <PopoverTrigger asChild>
+            <button className="shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+              <ProviderPill usage={u} name={names(u.provider)} />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-[340px] p-0">
+            <ProviderDetails usage={u} name={names(u.provider)} />
+          </PopoverContent>
+        </Popover>
+      ))}
+    </div>
   );
 }
 
@@ -179,8 +173,8 @@ function ProviderPill({ usage, name }: { usage: ProviderUsage; name: string }) {
 function ProviderDetails({ usage, name }: { usage: ProviderUsage; name: string }) {
   const expiring = expiringWeekly(usage);
   return (
-    <div className="flex flex-col gap-2.5 px-4 py-3">
-      <p className="flex items-center gap-2 text-sm font-medium">
+    <div className="flex flex-col gap-2.5 px-4 py-3.5">
+      <p className="flex items-center gap-2 text-sm font-semibold">
         <span className="size-2 rounded-full" style={{ background: PROVIDER_COLOR[usage.provider] }} />
         {name}
       </p>
