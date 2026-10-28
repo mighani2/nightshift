@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -133,8 +134,78 @@ func normalizeTime(s *string) *string {
 	return &v
 }
 
-// codexUsage reads the newest rate_limits record Codex writes into its session logs.
+// codexUsage asks the Codex CLI for the account's live limits (`codex app-server`, the same call
+// Codex's own UI makes), and falls back to the newest record in the session logs.
 func codexUsage() ProviderUsage {
+	if pu, err := codexLiveUsage(); err == nil {
+		return pu
+	}
+	return codexLogUsage()
+}
+
+type codexWindow struct {
+	UsedPercent   float64 `json:"used_percent"`
+	WindowMinutes int     `json:"window_minutes"`
+	ResetsAt      int64   `json:"resets_at"`
+}
+
+func codexLiveUsage() (ProviderUsage, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "codex", "app-server")
+	stdin, _ := cmd.StdinPipe()
+	stdout, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		return ProviderUsage{}, err
+	}
+	defer cmd.Wait()
+	defer cmd.Process.Kill()
+	for _, msg := range []string{
+		`{"id":1,"method":"initialize","params":{"clientInfo":{"name":"nightshift","version":"1"}}}`,
+		`{"method":"initialized"}`,
+		`{"id":2,"method":"account/rateLimits/read"}`,
+	} {
+		fmt.Fprintln(stdin, msg)
+	}
+	type window struct {
+		UsedPercent        float64 `json:"usedPercent"`
+		WindowDurationMins int     `json:"windowDurationMins"`
+		ResetsAt           int64   `json:"resetsAt"`
+	}
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(make([]byte, 1024*1024), 16*1024*1024)
+	for sc.Scan() {
+		var resp struct {
+			ID     int `json:"id"`
+			Result *struct {
+				RateLimits struct {
+					Primary   *window `json:"primary"`
+					Secondary *window `json:"secondary"`
+				} `json:"rateLimits"`
+			} `json:"result"`
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if json.Unmarshal(sc.Bytes(), &resp) != nil || resp.ID != 2 {
+			continue
+		}
+		if resp.Error != nil || resp.Result == nil {
+			return ProviderUsage{}, errors.New("codex app-server returned no rate limits")
+		}
+		var ws []*codexWindow
+		for _, w := range []*window{resp.Result.RateLimits.Primary, resp.Result.RateLimits.Secondary} {
+			if w != nil {
+				ws = append(ws, &codexWindow{UsedPercent: w.UsedPercent, WindowMinutes: w.WindowDurationMins, ResetsAt: w.ResetsAt})
+			}
+		}
+		return codexProviderUsage(ws), nil
+	}
+	return ProviderUsage{}, errors.New("codex app-server ended without an answer")
+}
+
+// codexLogUsage reads the newest rate_limits record Codex writes into its session logs.
+func codexLogUsage() ProviderUsage {
 	root := homePath(".codex", "sessions")
 	var newest string
 	var newestMod time.Time
@@ -156,14 +227,9 @@ func codexUsage() ProviderUsage {
 	}
 	defer f.Close()
 
-	type window struct {
-		UsedPercent   float64 `json:"used_percent"`
-		WindowMinutes int     `json:"window_minutes"`
-		ResetsAt      int64   `json:"resets_at"`
-	}
 	var last struct {
-		Primary   *window `json:"primary"`
-		Secondary *window `json:"secondary"`
+		Primary   *codexWindow `json:"primary"`
+		Secondary *codexWindow `json:"secondary"`
 	}
 	found := false
 	sc := bufio.NewScanner(f)
@@ -182,8 +248,12 @@ func codexUsage() ProviderUsage {
 	if !found {
 		return failed("codex", errors.New("no rate limit data in the latest Codex session"))
 	}
+	return codexProviderUsage([]*codexWindow{last.Primary, last.Secondary})
+}
+
+func codexProviderUsage(ws []*codexWindow) ProviderUsage {
 	pu := ProviderUsage{Provider: "codex", Available: true, Windows: []UsageWindow{}}
-	for _, w := range []*window{last.Primary, last.Secondary} {
+	for _, w := range ws {
 		if w == nil {
 			continue
 		}
