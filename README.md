@@ -32,6 +32,19 @@ Requirements: the `claude`, `codex` and `grok` CLIs logged in to your subscripti
 (for screenshots). The Mac has to be awake at night, e.g.
 `sudo pmset repeat wakeorpoweron MTWRFSU 23:00:00` and "Prevent automatic sleeping" on power.
 
+## Using it from another Mac
+
+Run the daemon on one Mac only (the one that stays awake at night) and publish it to your tailnet there:
+
+```sh
+tailscale serve --bg 47777                       # https://<mac>.<tailnet>.ts.net, tailnet only
+cat ~/Library/Application\ Support/Nightshift/token
+```
+
+On any other Mac open the app, go to Settings → Connection → Another Mac, and enter that address and token.
+Board, new cards and reviews then all go to the daemon Mac. Open preview, Open app and the folder
+picker only work on the daemon Mac itself; type project paths as they are on that Mac.
+
 ## Projects
 
 Add any git repository. The first card in a project makes the agent write a *profile* for it
