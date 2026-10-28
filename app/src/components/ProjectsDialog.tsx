@@ -3,7 +3,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { isTauri } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown, FolderOpen, FolderPlus, Globe, Loader2, Monitor, Package, Sparkles, Trash2 } from "lucide-react";
-import { api, type Profile, type Project } from "@/lib/api";
+import { api, getRemote, type Profile, type Project } from "@/lib/api";
 import { projectHue } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -35,6 +35,7 @@ export function ProjectsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   const [path, setPath] = useState("");
   const [adding, setAdding] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const remote = getRemote(); // paths then live on the other Mac, so no local folder picker
 
   const choose = async () => {
     const dir = await run(() => openDialog({ directory: true, multiple: false, title: "Choose a project folder" }));
@@ -65,10 +66,10 @@ export function ProjectsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             value={path}
             onChange={(e) => setPath(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && add()}
-            placeholder="/Users/you/Projekte/my-app"
+            placeholder={remote ? "Path on the other Mac, e.g. /Users/you/Projekte/my-app" : "/Users/you/Projekte/my-app"}
             className="h-9 font-mono text-[13px]"
           />
-          {isTauri() && (
+          {isTauri() && !remote && (
             <Button variant="secondary" className="h-9 gap-1.5" onClick={choose}>
               <FolderOpen className="size-4" /> Choose folder…
             </Button>

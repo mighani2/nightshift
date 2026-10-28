@@ -122,7 +122,30 @@ export interface NewCard {
 export type CardPatch = Partial<Pick<Card, "title" | "body" | "projectId" | "provider" | "model" | "effort" | "runNow">>;
 export type ProjectPatch = { name?: string; baseBranch?: string; profile?: Profile | null };
 
-export const BASE_URL = "http://127.0.0.1:47777";
+const LOCAL_URL = "http://127.0.0.1:47777";
+const REMOTE_KEY = "nightshift.remote";
+
+/** A daemon on another Mac, reached through `tailscale serve`. Null means the daemon on this Mac. */
+export type Remote = { url: string; token: string };
+
+export function getRemote(): Remote | null {
+  try {
+    const r = JSON.parse(localStorage.getItem(REMOTE_KEY) ?? "null");
+    return r?.url && r?.token ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setRemote(r: Remote | null) {
+  if (r) localStorage.setItem(REMOTE_KEY, JSON.stringify({ url: r.url.trim().replace(/\/+$/, ""), token: r.token.trim() }));
+  else localStorage.removeItem(REMOTE_KEY);
+  resetToken();
+}
+
+export function daemonUrl(): string {
+  return getRemote()?.url ?? LOCAL_URL;
+}
 
 /** Thrown when the daemon can't be reached or the token is missing/rejected. */
 export class DaemonUnavailableError extends Error {
@@ -151,6 +174,8 @@ let token: string | null = null;
 async function getToken(): Promise<string> {
   if (token) return token;
   if (MOCK) return (token = "mock");
+  const remote = getRemote();
+  if (remote) return (token = remote.token);
   if (!isTauri()) {
     const envToken = import.meta.env.VITE_NIGHTSHIFT_TOKEN as string | undefined;
     if (envToken) return (token = envToken);
@@ -177,7 +202,7 @@ async function request<T>(method: string, path: string, body?: unknown, asText =
   }
   let res: Response;
   try {
-    res = await fetch(BASE_URL + path, {
+    res = await fetch(daemonUrl() + path, {
       method,
       headers: {
         "X-Nightshift-Token": t,
@@ -237,5 +262,5 @@ export const api = {
 export function fileUrl(path: string): string {
   if (/^(data:|blob:|https?:)/.test(path)) return path;
   const sep = path.includes("?") ? "&" : "?";
-  return `${BASE_URL}${path}${sep}token=${enc(token ?? "")}`;
+  return `${daemonUrl()}${path}${sep}token=${enc(token ?? "")}`;
 }

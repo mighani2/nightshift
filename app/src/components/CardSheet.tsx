@@ -20,7 +20,7 @@ import {
   XCircle,
   Zap,
 } from "lucide-react";
-import { api, fileUrl, type Card, type Run } from "@/lib/api";
+import { api, fileUrl, getRemote, type Card, type Run } from "@/lib/api";
 import { duration, modelName, projectHue, providerName, relativeTime, STATUS_LABEL } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -189,6 +189,7 @@ function CardDetail({ card, onClose }: { card: Card; onClose: () => void }) {
 function ActionArea({ card }: { card: Card }) {
   const { projects, putCard, run } = useStore();
   const isWeb = projects.find((p) => p.id === card.projectId)?.profile?.kind === "web" || card.after.length > 0;
+  const local = !getRemote(); // preview and app open on the Mac that runs the daemon
   const [text, setText] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [sendingBack, setSendingBack] = useState(false);
@@ -255,7 +256,7 @@ function ActionArea({ card }: { card: Card }) {
         <Screenshots before={card.before} after={card.after} />
 
         <div className="flex flex-wrap gap-2">
-          {isWeb && (
+          {isWeb && local && (
             <Button
               variant="secondary"
               className="gap-1.5"
@@ -270,7 +271,7 @@ function ActionArea({ card }: { card: Card }) {
               {busy === "preview" ? <Loader2 className="size-4 animate-spin" /> : <ExternalLink className="size-4" />} Open preview
             </Button>
           )}
-          {card.appPath && (
+          {card.appPath && local && (
             <Button variant="secondary" className="gap-1.5" disabled={!!busy} onClick={() => run(() => api.openApp(card.id))}>
               <AppWindow className="size-4" /> Open app
             </Button>

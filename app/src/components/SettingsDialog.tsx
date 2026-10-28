@@ -1,17 +1,19 @@
 import { useEffect, useState } from "react";
-import { Bot, Clock, Gauge, Hammer, Loader2, ShieldCheck } from "lucide-react";
-import { api, type Settings } from "@/lib/api";
+import { Bot, Clock, Gauge, Hammer, Loader2, Network, ShieldCheck } from "lucide-react";
+import { api, getRemote, type Settings } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { AgentSelects, Field } from "./AgentSelects";
+import { ConnectionDialog } from "./ConnectionDialog";
 
 export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const { settings, providers, refreshMeta, run } = useStore();
   const [draft, setDraft] = useState<Settings | null>(settings);
   const [saving, setSaving] = useState(false);
+  const [connectionOpen, setConnectionOpen] = useState(false);
 
   useEffect(() => {
     if (open) setDraft(settings);
@@ -109,6 +111,19 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             </span>
             <Switch checked={draft.paused} onCheckedChange={(paused) => set({ paused })} />
           </label>
+
+          <div className="mb-1 flex items-center justify-between rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-3">
+            <span className="flex min-w-0 items-center gap-2.5">
+              <Network className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">Connection</span>
+                <span className="block truncate text-xs text-muted-foreground">{getRemote()?.url ?? "This Mac"}</span>
+              </span>
+            </span>
+            <Button variant="secondary" size="sm" onClick={() => setConnectionOpen(true)}>
+              Change…
+            </Button>
+          </div>
         </div>
 
         <DialogFooter className="-mx-6 -mb-6 bg-white/[0.02] px-6 py-4">
@@ -120,6 +135,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
           </Button>
         </DialogFooter>
       </DialogContent>
+      <ConnectionDialog open={connectionOpen} onOpenChange={setConnectionOpen} />
     </Dialog>
   );
 }
