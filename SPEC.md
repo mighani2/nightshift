@@ -169,6 +169,7 @@ interface Settings {
   maxParallel: number;                           // default 1
   burnHoursBeforeReset: number;                  // default 12
   paused: boolean;                               // stops the scheduler
+  remoteAccess: boolean;                         // serve to your other Macs over Tailscale
 }
 ```
 
