@@ -26,12 +26,12 @@ export function CardFace({ card, project, providers, overlay }: FaceProps) {
     <div
       className={cn(
         "group relative overflow-hidden rounded-xl border p-3 transition-[border-color,box-shadow,background-color] duration-200",
-        "border-white/[0.07] bg-gradient-to-b from-white/[0.06] to-white/[0.025] shadow-[0_1px_0_0_rgba(255,255,255,0.04)_inset,0_8px_24px_-12px_rgba(0,0,0,0.6)]",
-        "hover:border-white/[0.13] hover:from-white/[0.08]",
+        "border-foreground/[0.1] bg-card shadow-[0_1px_2px_rgba(0,0,0,0.04),0_6px_16px_-10px_rgba(0,0,0,0.18)]",
+        "hover:border-foreground/20 hover:shadow-[0_1px_2px_rgba(0,0,0,0.05),0_10px_24px_-12px_rgba(0,0,0,0.25)]",
         running && "card-shimmer border-violet/30 shadow-[0_0_24px_-8px] shadow-violet/50",
         failed && "border-destructive/30",
         question && "border-amber/25",
-        overlay && "rotate-[1.5deg] border-white/20 shadow-2xl shadow-black/60",
+        overlay && "rotate-[1.5deg] border-foreground/20 shadow-2xl shadow-black/20",
       )}
     >
       {failed && <span className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-destructive shadow-[0_0_10px] shadow-destructive" />}
@@ -68,7 +68,7 @@ export function CardFace({ card, project, providers, overlay }: FaceProps) {
       {thumbs && (
         <div className="mt-2.5 grid grid-cols-2 gap-1.5">
           {[card.before[0], card.after[0]].map((src, i) => (
-            <div key={i} className="relative aspect-[16/10] overflow-hidden rounded-md border border-white/[0.06] bg-black/30">
+            <div key={i} className="relative aspect-[16/10] overflow-hidden rounded-md border border-foreground/[0.06] bg-muted">
               {src && <img src={fileUrl(src)} alt="" draggable={false} className="size-full object-cover object-top" />}
               <span className="absolute bottom-0.5 left-1 rounded bg-black/60 px-1 text-[9px] font-medium tracking-wide text-white/80 uppercase">
                 {i === 0 ? "before" : "after"}
@@ -82,14 +82,14 @@ export function CardFace({ card, project, providers, overlay }: FaceProps) {
         <span
           className={cn(
             "flex min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px]",
-            agent ? "bg-white/[0.06] text-foreground/75" : "text-muted-foreground/60",
+            agent ? "bg-foreground/[0.06] text-foreground/75" : "text-muted-foreground",
           )}
         >
           <Cpu className="size-3 shrink-0" />
           <span className="truncate">{agent ?? "default"}</span>
         </span>
         {card.notes.length > 0 && (
-          <span className="flex items-center gap-1 text-[10.5px] text-muted-foreground/70">
+          <span className="flex items-center gap-1 text-[10.5px] text-muted-foreground">
             <MessageSquare className="size-3" />
             {card.notes.length}
           </span>

@@ -75,8 +75,8 @@ function Welcome({ onAddProject }: { onAddProject: () => void }) {
   return (
     <div className="flex flex-1 items-center justify-center p-8">
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="flex max-w-md flex-col items-center text-center">
-        <div className="mb-6 grid size-16 place-items-center rounded-2xl border border-white/10 bg-gradient-to-br from-violet-500/30 to-indigo-700/30 shadow-2xl shadow-violet-900/40">
-          <Moon className="size-7 text-violet-200" strokeWidth={1.5} />
+        <div className="mb-6 grid size-16 place-items-center rounded-2xl border border-foreground/10 bg-gradient-to-br from-violet-500/30 to-indigo-700/30 shadow-xl shadow-violet-500/20">
+          <Moon className="size-7 text-violet" strokeWidth={1.5} />
         </div>
         <h1 className="text-2xl font-semibold tracking-tight">Good evening.</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground">

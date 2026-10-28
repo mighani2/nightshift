@@ -74,7 +74,7 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
         </DialogHeader>
 
         {projects.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-white/10 p-6 text-center">
+          <div className="rounded-xl border border-dashed border-foreground/10 p-6 text-center">
             <p className="text-sm text-muted-foreground">Add a project folder first. Every card belongs to one.</p>
             <Button
               className="mt-3"
@@ -123,7 +123,7 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
               />
             </Field>
             <AgentSelects value={agent} onChange={setAgent} providers={providers} defaults={settings?.defaults} />
-            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-2.5">
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2.5">
               <span className="flex items-center gap-2.5">
                 <Zap className="size-4 text-amber" />
                 <span>
@@ -137,7 +137,7 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
         )}
 
         {projects.length > 0 && (
-          <DialogFooter className="-mx-6 -mb-6 bg-white/[0.02] px-6 py-4">
+          <DialogFooter className="-mx-6 -mb-6 bg-foreground/[0.02] px-6 py-4">
             <Button variant="secondary" disabled={!valid || busy} onClick={() => submit("inbox")} className="gap-1.5">
               <Inbox className="size-4" /> Save to Inbox
             </Button>
@@ -147,7 +147,7 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
               className="gap-1.5 bg-gradient-to-b from-violet-500 to-indigo-600 text-white hover:from-violet-400 hover:to-indigo-500"
             >
               <ListPlus className="size-4" /> Add to Queue
-              <kbd className="ml-1 rounded bg-white/15 px-1 text-[10px]">⌘↵</kbd>
+              <kbd className="ml-1 rounded bg-white/20 px-1 text-[10px]">⌘↵</kbd>
             </Button>
           </DialogFooter>
         )}

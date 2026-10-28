@@ -30,7 +30,7 @@ const COLUMN_STYLE: Record<Status, { icon: typeof Inbox; color: string; empty: s
   running: { icon: Sparkles, color: "var(--violet)", empty: "Nothing running right now." },
   needs_you: { icon: Hand, color: "var(--amber)", empty: "All clear. No questions." },
   review: { icon: Eye, color: "var(--emerald)", empty: "Nothing to review yet." },
-  done: { icon: CheckCircle2, color: "oklch(0.72 0.12 150)", empty: "Shipped work lands here." },
+  done: { icon: CheckCircle2, color: "var(--emerald)", empty: "Shipped work lands here." },
 };
 
 function buildItems(cards: Card[]): Items {
@@ -183,9 +183,9 @@ function Column({ status, title, hint, ids, dragging, maxReview, onNewCard, chil
   return (
     <section
       className={cn(
-        "flex min-w-[186px] flex-1 flex-col rounded-2xl border border-white/[0.05] bg-white/[0.018] transition-[opacity,border-color,background-color] duration-200",
+        "flex min-w-[186px] flex-1 flex-col rounded-2xl border border-foreground/[0.05] bg-foreground/[0.018] transition-[opacity,border-color,background-color] duration-200",
         dragging && !droppable && "opacity-40",
-        dragging && droppable && "border-white/[0.08]",
+        dragging && droppable && "border-foreground/[0.08]",
         isOver && droppable && "border-violet/40 bg-violet/[0.05]",
       )}
     >
@@ -196,7 +196,7 @@ function Column({ status, title, hint, ids, dragging, maxReview, onNewCard, chil
             <h2 className="text-[13px] font-semibold tracking-tight">{title}</h2>
             <span
               className={cn(
-                "rounded-full bg-white/[0.06] px-1.5 py-px text-[10.5px] font-medium text-muted-foreground tabular-nums",
+                "rounded-full bg-foreground/[0.06] px-1.5 py-px text-[10.5px] font-medium text-muted-foreground tabular-nums",
                 reviewFull && "bg-emerald/15 text-emerald",
               )}
             >
@@ -205,7 +205,7 @@ function Column({ status, title, hint, ids, dragging, maxReview, onNewCard, chil
             {status === "inbox" && (
               <button
                 onClick={onNewCard}
-                className="ml-auto grid size-5 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground"
+                className="ml-auto grid size-5 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
               >
                 <Plus className="size-3.5" />
               </button>
@@ -232,10 +232,10 @@ function EmptyColumn({ status }: { status: Status }) {
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-white/[0.07] px-4 py-8 text-center"
+      className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-foreground/[0.07] px-4 py-8 text-center"
     >
       <Icon className="size-5 text-muted-foreground/40" />
-      <p className="text-[11.5px] leading-relaxed text-muted-foreground/60">{style.empty}</p>
+      <p className="text-[11.5px] leading-relaxed text-muted-foreground">{style.empty}</p>
     </motion.div>
   );
 }

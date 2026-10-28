@@ -101,7 +101,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             </div>
           </Section>
 
-          <label className="mb-1 flex cursor-pointer items-center justify-between rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-3">
+          <label className="mb-1 flex cursor-pointer items-center justify-between rounded-xl border border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-3">
             <span className="flex items-center gap-2.5">
               <Bot className="size-4 text-muted-foreground" />
               <span>
@@ -112,7 +112,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             <Switch checked={draft.paused} onCheckedChange={(paused) => set({ paused })} />
           </label>
 
-          <div className="mb-1 flex items-center justify-between rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-3">
+          <div className="mb-1 flex items-center justify-between rounded-xl border border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-3">
             <span className="flex min-w-0 items-center gap-2.5">
               <Network className="size-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0">
@@ -126,7 +126,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
           </div>
         </div>
 
-        <DialogFooter className="-mx-6 -mb-6 bg-white/[0.02] px-6 py-4">
+        <DialogFooter className="-mx-6 -mb-6 bg-foreground/[0.02] px-6 py-4">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>

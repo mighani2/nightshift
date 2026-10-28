@@ -81,7 +81,7 @@ export function ProjectsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 
         <div className="thin-scroll -mx-2 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2">
           {projects.length === 0 && (
-            <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-white/10 py-10 text-center">
+            <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-foreground/10 py-10 text-center">
               <FolderPlus className="size-6 text-muted-foreground/40" />
               <p className="text-sm text-muted-foreground">No projects yet. Start with a sandbox, not your most precious repo.</p>
             </div>
@@ -121,13 +121,13 @@ function ProjectRow({ project, expanded, onToggle }: { project: Project; expande
     <div
       className={cn(
         "rounded-xl border transition-colors",
-        expanded ? "border-white/[0.1] bg-white/[0.035]" : "border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.035]",
+        expanded ? "border-foreground/[0.1] bg-foreground/[0.035]" : "border-foreground/[0.06] bg-foreground/[0.02] hover:bg-foreground/[0.035]",
       )}
     >
       <button onClick={onToggle} className="flex w-full items-center gap-3 px-4 py-3 text-left">
         <span
           className="grid size-8 shrink-0 place-items-center rounded-lg"
-          style={{ background: `oklch(0.72 0.15 ${projectHue(project.id)} / 0.15)`, color: `oklch(0.78 0.14 ${projectHue(project.id)})` }}
+          style={{ background: `oklch(0.72 0.15 ${projectHue(project.id)} / 0.15)`, color: `oklch(0.52 0.15 ${projectHue(project.id)})` }}
         >
           <Icon className="size-4" />
         </span>
@@ -154,7 +154,7 @@ function ProjectRow({ project, expanded, onToggle }: { project: Project; expande
             transition={{ duration: 0.2 }}
             className="overflow-hidden"
           >
-            <div className="flex flex-col gap-4 border-t border-white/[0.06] px-4 pt-4 pb-4">
+            <div className="flex flex-col gap-4 border-t border-foreground/[0.06] px-4 pt-4 pb-4">
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Name">
                   <Input value={name} onChange={(e) => setName(e.target.value)} />
@@ -192,7 +192,7 @@ function ProjectRow({ project, expanded, onToggle }: { project: Project; expande
                   </div>
                 </div>
               ) : (
-                <div className="flex items-center justify-between rounded-lg border border-dashed border-white/10 px-3.5 py-3">
+                <div className="flex items-center justify-between rounded-lg border border-dashed border-foreground/10 px-3.5 py-3">
                   <p className="text-xs text-muted-foreground">The first card's agent will detect how to build, test and deploy this project.</p>
                   <Button variant="ghost" size="sm" onClick={() => setProfile(EMPTY_PROFILE)}>
                     Set up manually

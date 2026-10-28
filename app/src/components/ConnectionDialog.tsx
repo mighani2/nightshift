@@ -55,7 +55,7 @@ export function ConnectionDialog({ open, onOpenChange }: { open: boolean; onOpen
           </div>
         )}
 
-        <DialogFooter className="-mx-6 -mb-6 bg-white/[0.02] px-6 py-4">
+        <DialogFooter className="-mx-6 -mb-6 bg-foreground/[0.02] px-6 py-4">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
@@ -74,7 +74,7 @@ function ModeButton({ active, onClick, icon, title, hint }: { active: boolean; o
       onClick={onClick}
       className={cn(
         "flex items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors",
-        active ? "border-violet-400/40 bg-violet-500/10" : "border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.035]",
+        active ? "border-violet-400/40 bg-violet-500/10" : "border-foreground/[0.06] bg-foreground/[0.02] hover:bg-foreground/[0.035]",
       )}
     >
       <span className={active ? "text-violet" : "text-muted-foreground"}>{icon}</span>

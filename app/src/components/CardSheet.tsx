@@ -54,7 +54,7 @@ export function CardSheet({ cardId, onClose }: Props) {
       <SheetContent
         side="right"
         onOpenAutoFocus={(e) => e.preventDefault()}
-        className="gap-0 border-white/[0.07] data-[side=right]:w-[600px] data-[side=right]:sm:max-w-[600px] bg-[oklch(0.175_0.016_275)]/95 p-0 backdrop-blur-2xl"
+        className="gap-0 border-foreground/[0.07] data-[side=right]:w-[600px] data-[side=right]:sm:max-w-[600px] bg-background/95 p-0 backdrop-blur-2xl"
       >
         {shown && <CardDetail key={shown.id} card={shown} onClose={onClose} />}
       </SheetContent>
@@ -63,7 +63,7 @@ export function CardSheet({ cardId, onClose }: Props) {
 }
 
 const STATUS_TONE: Record<Card["status"], string> = {
-  inbox: "bg-white/10 text-foreground/80",
+  inbox: "bg-foreground/10 text-foreground/80",
   queue: "bg-sky/15 text-sky",
   running: "bg-violet/15 text-violet",
   needs_you: "bg-amber/15 text-amber",
@@ -96,19 +96,19 @@ function CardDetail({ card, onClose }: { card: Card; onClose: () => void }) {
 
   return (
     <>
-      <div className="flex shrink-0 flex-col gap-3 border-b border-white/[0.06] px-6 pt-5 pb-4">
+      <div className="flex shrink-0 flex-col gap-3 border-b border-foreground/[0.06] px-6 pt-5 pb-4">
         <div className="flex items-center gap-2 pr-8">
           <Badge className={cn("rounded-md border-0 font-medium", failed ? "bg-destructive/15 text-destructive" : STATUS_TONE[card.status])}>
             {card.status === "running" && <Loader2 className="size-3 animate-spin" />}
             {failed ? "Failed" : STATUS_LABEL[card.status]}
           </Badge>
           {card.branch && (
-            <span className="flex items-center gap-1 font-mono text-[11px] text-muted-foreground/70">
+            <span className="flex items-center gap-1 font-mono text-[11px] text-muted-foreground">
               <GitBranch className="size-3" />
               {card.branch}
             </span>
           )}
-          <span className="ml-auto text-[11px] text-muted-foreground/60">updated {relativeTime(card.updatedAt)}</span>
+          <span className="ml-auto text-[11px] text-muted-foreground">updated {relativeTime(card.updatedAt)}</span>
         </div>
         <SheetTitle asChild>
           <input
@@ -159,7 +159,7 @@ function CardDetail({ card, onClose }: { card: Card; onClose: () => void }) {
               providers={providers}
               defaults={settings?.defaults}
             />
-            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-2.5">
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2.5">
               <span className="flex items-center gap-2.5 text-sm font-medium">
                 <Zap className="size-4 text-amber" /> Run now
                 <span className="text-xs font-normal text-muted-foreground">ignore quiet hours</span>
@@ -171,9 +171,9 @@ function CardDetail({ card, onClose }: { card: Card; onClose: () => void }) {
           {card.notes.length > 0 && <Notes card={card} />}
           <Runs card={card} />
 
-          <Separator className="bg-white/[0.06]" />
+          <Separator className="bg-foreground/[0.06]" />
           <div className="flex items-center justify-between pb-2">
-            <span className="text-[11px] text-muted-foreground/60">Created {relativeTime(card.createdAt)}</span>
+            <span className="text-[11px] text-muted-foreground">Created {relativeTime(card.createdAt)}</span>
             <Button variant="destructive" size="sm" onClick={remove} onMouseLeave={() => setConfirmDelete(false)} className="gap-1.5">
               <Trash2 className="size-3.5" />
               {confirmDelete ? "Click again to delete" : "Delete card"}
@@ -225,7 +225,7 @@ function ActionArea({ card }: { card: Card }) {
           onChange={(e) => setText(e.target.value)}
           placeholder="Your answer…"
           rows={3}
-          className="mt-3 resize-none bg-black/20"
+          className="mt-3 resize-none bg-card"
           onKeyDown={(e) => e.key === "Enter" && e.metaKey && text.trim() && act("answer", () => api.answer(card.id, text.trim()), "Answer sent")}
         />
         <Button
@@ -248,7 +248,7 @@ function ActionArea({ card }: { card: Card }) {
           </Panel>
         )}
         {card.howToTest && (
-          <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+          <div className="rounded-xl border border-foreground/[0.06] bg-foreground/[0.02] p-4">
             <h4 className="mb-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">How to test</h4>
             <p className="selectable text-[13px] leading-relaxed whitespace-pre-wrap text-foreground/85">{card.howToTest}</p>
           </div>
@@ -380,12 +380,12 @@ function Screenshots({ before, after }: { before: string[]; after: string[] }) {
                 key={side}
                 disabled={!src}
                 onClick={() => setZoom({ index: i, side })}
-                className="group relative aspect-[16/10] overflow-hidden rounded-xl border border-white/[0.08] bg-black/30 transition-all hover:border-white/20 hover:shadow-lg hover:shadow-black/40 disabled:cursor-default"
+                className="group relative aspect-[16/10] overflow-hidden rounded-xl border border-foreground/[0.08] bg-muted transition-all hover:border-foreground/20 hover:shadow-lg hover:shadow-black/10 disabled:cursor-default"
               >
                 {src ? (
                   <img src={fileUrl(src)} alt={side} className="size-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.02]" />
                 ) : (
-                  <span className="grid size-full place-items-center text-xs text-muted-foreground/50">no screenshot</span>
+                  <span className="grid size-full place-items-center text-xs text-muted-foreground">no screenshot</span>
                 )}
                 <span
                   className={cn(
@@ -431,18 +431,18 @@ function Notes({ card }: { card: Card }) {
   return (
     <section>
       <h3 className="mb-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Conversation</h3>
-      <ol className="relative flex flex-col gap-3 before:absolute before:top-2 before:bottom-2 before:left-[11px] before:w-px before:bg-white/[0.07]">
+      <ol className="relative flex flex-col gap-3 before:absolute before:top-2 before:bottom-2 before:left-[11px] before:w-px before:bg-foreground/[0.07]">
         {card.notes.map((n, i) => (
           <li key={i} className="relative flex gap-3">
             <span
               className={cn(
-                "z-10 grid size-6 shrink-0 place-items-center rounded-full ring-4 ring-[oklch(0.175_0.016_275)]",
+                "z-10 grid size-6 shrink-0 place-items-center rounded-full ring-4 ring-background",
                 n.from === "agent" ? "bg-violet/20 text-violet" : "bg-sky/20 text-sky",
               )}
             >
               {n.from === "agent" ? <Bot className="size-3.5" /> : <User className="size-3.5" />}
             </span>
-            <div className="min-w-0 flex-1 rounded-xl border border-white/[0.05] bg-white/[0.025] px-3 py-2">
+            <div className="min-w-0 flex-1 rounded-xl border border-foreground/[0.05] bg-foreground/[0.025] px-3 py-2">
               <div className="mb-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
                 <span className="font-medium text-foreground/80">{n.from === "agent" ? "Agent" : "You"}</span>
                 {relativeTime(n.at)}
@@ -478,12 +478,12 @@ function Runs({ card }: { card: Card }) {
   return (
     <section>
       <h3 className="mb-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Runs</h3>
-      <div className="overflow-hidden rounded-xl border border-white/[0.06]">
+      <div className="overflow-hidden rounded-xl border border-foreground/[0.06]">
         {runs.map((r, i) => (
-          <div key={r.id} className={cn(i > 0 && "border-t border-white/[0.05]")}>
+          <div key={r.id} className={cn(i > 0 && "border-t border-foreground/[0.05]")}>
             <button
               onClick={() => setOpenRun(openRun === r.id ? null : r.id)}
-              className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[13px] transition-colors hover:bg-white/[0.03]"
+              className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[13px] transition-colors hover:bg-foreground/[0.03]"
             >
               <RunStatusIcon status={r.status} />
               <span className="w-16 font-medium capitalize">{r.step}</span>
@@ -542,7 +542,7 @@ function RunLog({ run: r }: { run: Run }) {
   }, [log]);
 
   return (
-    <div ref={box} className="thin-scroll h-72 overflow-auto border-t border-white/[0.05] bg-black/35">
+    <div ref={box} className="thin-scroll h-72 overflow-auto border-t border-foreground/[0.05] bg-muted/60">
       <pre className="selectable p-3.5 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap text-foreground/75">
         {log === null ? "Loading…" : log || "(empty log)"}
       </pre>

@@ -116,7 +116,7 @@ export function Field({ label, children, hint }: { label: string; children: Reac
     <div className="flex min-w-0 flex-col gap-1.5">
       <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
       {children}
-      {hint && <p className="text-[11px] text-muted-foreground/70">{hint}</p>}
+      {hint && <p className="text-[11px] text-muted-foreground">{hint}</p>}
     </div>
   );
 }

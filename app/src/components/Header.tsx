@@ -28,7 +28,7 @@ export function Header({ onNewCard, onProjects, onSettings }: Props) {
   return (
     <header
       data-tauri-drag-region
-      className="relative z-20 flex h-14 shrink-0 items-center gap-4 border-b border-white/[0.06] bg-background/40 pr-4 pl-[84px] backdrop-blur-xl"
+      className="relative z-20 flex h-14 shrink-0 items-center gap-4 border-b border-foreground/[0.06] bg-background/40 pr-4 pl-[84px] backdrop-blur-xl"
     >
       <div data-tauri-drag-region className="flex items-center gap-2">
         <div className="grid size-6 place-items-center rounded-md bg-gradient-to-br from-violet-400 to-indigo-600 shadow-[0_0_18px_-2px] shadow-violet-500/60">
@@ -108,7 +108,7 @@ function ProviderMeter({ usage, name }: { usage: ProviderUsage; name: string }) 
     <div
       className={cn(
         "flex h-7 shrink-0 items-center gap-2 rounded-full border px-2.5 transition-colors",
-        expiring ? "border-amber/40 bg-amber/[0.08] shadow-[0_0_20px_-6px] shadow-amber/50" : "border-white/[0.06] bg-white/[0.025]",
+        expiring ? "border-amber/40 bg-amber/[0.08] shadow-[0_0_20px_-6px] shadow-amber/50" : "border-foreground/[0.06] bg-foreground/[0.025]",
       )}
     >
       <span className="flex items-center gap-1.5 text-xs font-medium">
@@ -118,7 +118,7 @@ function ProviderMeter({ usage, name }: { usage: ProviderUsage; name: string }) 
       {!usage.available ? (
         <Tooltip>
           <TooltipTrigger asChild>
-            <span className="text-[11px] text-muted-foreground/70">unavailable</span>
+            <span className="text-[11px] text-muted-foreground">unavailable</span>
           </TooltipTrigger>
           {usage.error && <TooltipContent>{usage.error}</TooltipContent>}
         </Tooltip>
@@ -170,7 +170,7 @@ function WindowMeter({ w, provider }: { w: UsageWindow; provider: string }) {
           <span>
             <span className="text-foreground/80">{w.name}</span> {Math.round(pct)}%
           </span>
-          {reset && <span className="text-muted-foreground/55">· {reset}</span>}
+          {reset && <span className="text-muted-foreground">· {reset}</span>}
         </span>
       </TooltipTrigger>
       <TooltipContent>

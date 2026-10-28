@@ -31,9 +31,9 @@ export function projectHue(id: string): number {
 }
 
 export const PROVIDER_COLOR: Record<string, string> = {
-  claude: "oklch(0.74 0.14 50)",
-  codex: "oklch(0.78 0.08 200)",
-  grok: "oklch(0.8 0.02 270)",
+  claude: "oklch(0.64 0.15 50)",
+  codex: "oklch(0.6 0.1 200)",
+  grok: "oklch(0.45 0.03 270)",
 };
 
 export function providerName(providers: ProviderInfo[], id: string) {
