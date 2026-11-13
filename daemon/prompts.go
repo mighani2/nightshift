@@ -97,3 +97,17 @@ add features nobody asked for. If everything is fine, change nothing.
 Do not push, merge, deploy or switch branches.
 `, card.Title, strings.TrimSpace(card.Body), project.BaseBranch, project.BaseBranch)
 }
+
+// runnerAgents defines the cheap subagent a Claude builder gets when a card has Delegate on.
+const runnerAgents = `{"runner":{"description":"Runs mechanical steps for you: docker and docker compose, installing dependencies, builds, test runs, starting servers, reading long logs. Returns a short summary.","prompt":"You run commands for another agent working unattended. Do exactly what you are asked: run the commands, read their output and logs. Do not edit source code unless the request says so. Reply in at most 15 lines: what you ran, whether it passed, and only the error lines that matter, quoted exactly with file:line.","model":"haiku"}}`
+
+// delegatePrompt is added to the build prompt when a card has Delegate on.
+const delegatePrompt = `
+## Hand mechanical work to the runner
+
+You run on an expensive model with a tight limit. Hand mechanical steps to the "runner" subagent
+(Agent tool, subagent_type "runner"): docker and docker compose, installing dependencies, builds,
+test runs, starting servers, and reading long logs. Tell it exactly what to run and what to report.
+Do the thinking yourself: reading and writing code, design, deciding what to fix.
+Run a single short command yourself when you need its full output.
+`

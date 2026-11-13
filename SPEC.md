@@ -86,6 +86,11 @@ Models: Claude lists the newest model of each family with its full id (`claude-f
 Codex reads `~/.codex/models_cache.json` (with each model's own effort levels); Grok reads
 `~/.grok/models_cache.json`.
 
+Delegate: when a card has `delegate` on and its builder is Claude, the build run gets
+`--agents '{"runner":{…,"model":"haiku"}}'` and a prompt section telling it to hand docker, installs,
+builds, test runs, servers and long logs to `runner`, which replies with a short summary. The thinking
+stays on the card's model. Codex, Grok and the review step ignore it.
+
 Usage: Claude from `https://api.anthropic.com/api/oauth/usage` (token from the Keychain item
 `Claude Code-credentials`), Codex from the newest `rate_limits` in `~/.codex/sessions/**/*.jsonl`,
 Grok from `https://cli-chat-proxy.grok.com/v1/billing?format=credits` (token from the grok CLI login in
@@ -120,6 +125,7 @@ interface Card {
   model: string;               // "" = default
   effort: string;              // "" = default
   reviewer: AgentPick | null;  // provider "" = no review; null on old cards = settings reviewer
+  delegate: boolean;           // Claude builder only: mechanical steps go to a Haiku "runner" subagent
   runNow: boolean;
   position: number;            // sort order inside a column, ascending
   question: string;            // set when the agent asks something (status needs_you)
@@ -180,6 +186,7 @@ interface AgentChoice { provider: ProviderId; model: string; effort: string }
 interface Settings {
   defaults: AgentChoice;                         // last card's builder (prefills the new-card form)
   reviewer: AgentChoice & { enabled: boolean };  // last card's reviewer
+  delegate: boolean;                             // last card's delegate switch
   quietHours: { start: string; end: string };    // "23:00", "07:00" local time
   maxReview: number;                             // default 3
   maxParallel: number;                           // default 1
@@ -197,8 +204,8 @@ interface Settings {
 |--------|--------------------------------|----------------------------------------|-----------------|
 | GET    | `/api/health`                  |                                        | `{ok:true}` (no token needed) |
 | GET    | `/api/cards`                   |                                        | `Card[]`        |
-| POST   | `/api/cards`                   | `{projectId,title,body,provider?,model?,effort?,reviewer?,status?,runNow?}` | `Card` |
-| PATCH  | `/api/cards/{id}`              | any of `title,body,projectId,provider,model,effort,reviewer,runNow` | `Card` |
+| POST   | `/api/cards`                   | `{projectId,title,body,provider?,model?,effort?,reviewer?,delegate?,status?,runNow?}` | `Card` |
+| PATCH  | `/api/cards/{id}`              | any of `title,body,projectId,provider,model,effort,reviewer,delegate,runNow` | `Card` |
 | DELETE | `/api/cards/{id}`              |                                        | `{ok:true}`     |
 | POST   | `/api/cards/{id}/move`         | `{status,position}` (user may move between inbox/queue only, and to/from done) | `Card` |
 | POST   | `/api/cards/{id}/answer`       | `{text}` → note, back to `queue`       | `Card`          |

@@ -158,7 +158,9 @@ function CardDetail({ card, onClose }: { card: Card; onClose: () => void }) {
               agent={{ provider: card.provider, model: card.model, effort: card.effort }}
               reviewer={card.reviewer ?? (settings?.reviewer.enabled ? settings.reviewer : { provider: "", model: "", effort: "" })}
               onAgent={(v) => patch(v)}
+              delegate={card.delegate ?? false}
               onReviewer={(reviewer) => patch({ reviewer })}
+              onDelegate={(delegate) => patch({ delegate })}
               providers={providers}
             />
             <label className="flex cursor-pointer items-center justify-between rounded-xl border border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2.5">

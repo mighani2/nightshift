@@ -60,6 +60,7 @@ function card(partial: Partial<Card> & Pick<Card, "id" | "title" | "status" | "p
     provider: "",
     model: "",
     effort: "",
+    delegate: false,
     runNow: false,
     position: 1,
     question: "",
@@ -172,6 +173,7 @@ const providers: ProviderInfo[] = [
 let settings: Settings = {
   defaults: { provider: "claude", model: "opus", effort: "high" },
   reviewer: { provider: "codex", model: "gpt-5.6-sol", effort: "high", enabled: true },
+  delegate: false,
   quietHours: { start: "23:00", end: "07:00" },
   maxReview: 3,
   maxParallel: 1,

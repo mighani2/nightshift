@@ -21,6 +21,8 @@ export interface Card {
   effort: string;
   /** Reviews and fixes the branch after the build; provider "" = no review. null on old cards. */
   reviewer?: AgentPick | null;
+  /** Claude builders only: hand docker, builds, tests and logs to a cheap Haiku subagent. */
+  delegate: boolean;
   runNow: boolean;
   position: number;
   question: string;
@@ -113,6 +115,7 @@ export interface AgentChoice {
 export interface Settings {
   defaults: AgentChoice;
   reviewer: AgentChoice & { enabled: boolean };
+  delegate: boolean;
   quietHours: { start: string; end: string };
   maxReview: number;
   maxParallel: number;
@@ -131,10 +134,11 @@ export interface NewCard {
   model?: string;
   effort?: string;
   reviewer?: AgentPick;
+  delegate?: boolean;
   status?: Status;
 }
 
-export type CardPatch = Partial<Pick<Card, "title" | "body" | "projectId" | "provider" | "model" | "effort" | "reviewer" | "runNow">>;
+export type CardPatch = Partial<Pick<Card, "title" | "body" | "projectId" | "provider" | "model" | "effort" | "reviewer" | "delegate" | "runNow">>;
 export type ProjectPatch = { name?: string; baseBranch?: string; profile?: Profile | null };
 
 const LOCAL_URL = "http://127.0.0.1:47777";

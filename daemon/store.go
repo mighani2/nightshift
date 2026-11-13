@@ -43,20 +43,23 @@ type Card struct {
 	RunNow    bool   `json:"runNow"`
 	// Reviewer reviews and fixes the branch after the build. Provider "" = no review.
 	// nil only on cards made before per-card reviewers: they use the settings reviewer.
-	Reviewer  *AgentChoice `json:"reviewer"`
-	Position  float64      `json:"position"`
-	Question  string       `json:"question"`
-	Failure   string       `json:"failure"`
-	Summary   string       `json:"summary"`
-	HowToTest string       `json:"howToTest"`
-	Visible   bool         `json:"visible"`
-	Before    []string     `json:"before"`
-	After     []string     `json:"after"`
-	AppPath   string       `json:"appPath"`
-	Branch    string       `json:"branch"`
-	Notes     []Note       `json:"notes"`
-	CreatedAt string       `json:"createdAt"`
-	UpdatedAt string       `json:"updatedAt"`
+	Reviewer *AgentChoice `json:"reviewer"`
+	// Delegate lets a Claude builder hand mechanical steps (docker, builds, tests, logs) to a
+	// cheap subagent, so the expensive model's limit goes to the thinking. Ignored for other providers.
+	Delegate  bool     `json:"delegate"`
+	Position  float64  `json:"position"`
+	Question  string   `json:"question"`
+	Failure   string   `json:"failure"`
+	Summary   string   `json:"summary"`
+	HowToTest string   `json:"howToTest"`
+	Visible   bool     `json:"visible"`
+	Before    []string `json:"before"`
+	After     []string `json:"after"`
+	AppPath   string   `json:"appPath"`
+	Branch    string   `json:"branch"`
+	Notes     []Note   `json:"notes"`
+	CreatedAt string   `json:"createdAt"`
+	UpdatedAt string   `json:"updatedAt"`
 }
 
 type Run struct {
@@ -105,6 +108,7 @@ type Settings struct {
 		AgentChoice
 		Enabled bool `json:"enabled"`
 	} `json:"reviewer"`
+	Delegate   bool `json:"delegate"` // last card's delegate switch
 	QuietHours struct {
 		Start string `json:"start"`
 		End   string `json:"end"`

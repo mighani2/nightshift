@@ -114,6 +114,7 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 		Model     string       `json:"model"`
 		Effort    string       `json:"effort"`
 		Reviewer  *AgentChoice `json:"reviewer"`
+		Delegate  bool         `json:"delegate"`
 		Status    string       `json:"status"`
 		RunNow    bool         `json:"runNow"`
 	}
@@ -138,7 +139,7 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 	// Every card stores its own builder and reviewer; missing ones come from the last card.
 	st := a.store.Settings()
 	card := Card{ProjectID: in.ProjectID, Title: strings.TrimSpace(in.Title), Body: in.Body,
-		Provider: in.Provider, Model: in.Model, Effort: in.Effort, Status: in.Status, RunNow: in.RunNow}
+		Provider: in.Provider, Model: in.Model, Effort: in.Effort, Status: in.Status, RunNow: in.RunNow, Delegate: in.Delegate}
 	builder := resolveChoice(card, st)
 	card.Provider, card.Model, card.Effort = builder.Provider, builder.Model, builder.Effort
 	if in.Reviewer != nil {
@@ -151,6 +152,7 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 		card.Reviewer = &rv
 	}
 	st.Defaults = builder
+	st.Delegate = card.Delegate
 	if card.Reviewer.Provider != "" {
 		st.Reviewer.AgentChoice = *card.Reviewer
 	}
@@ -176,6 +178,7 @@ func (a *API) patchCard(w http.ResponseWriter, r *http.Request) {
 		Model     *string      `json:"model"`
 		Effort    *string      `json:"effort"`
 		Reviewer  *AgentChoice `json:"reviewer"`
+		Delegate  *bool        `json:"delegate"`
 		RunNow    *bool        `json:"runNow"`
 	}
 	if !readJSON(w, r, &in) {
@@ -204,6 +207,7 @@ func (a *API) patchCard(w http.ResponseWriter, r *http.Request) {
 		if in.Reviewer != nil {
 			c.Reviewer = in.Reviewer
 		}
+		set(&c.Delegate, in.Delegate)
 		if in.RunNow != nil {
 			c.RunNow = *in.RunNow
 		}

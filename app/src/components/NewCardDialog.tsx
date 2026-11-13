@@ -27,6 +27,7 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
   const [body, setBody] = useState("");
   const [agent, setAgent] = useState<AgentValue>({ provider: "", model: "", effort: "" });
   const [reviewer, setReviewer] = useState<AgentValue>({ provider: "", model: "", effort: "" });
+  const [delegate, setDelegate] = useState(false);
   const [runNow, setRunNow] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -41,6 +42,7 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
     const lastAgent = settings?.defaults;
     setAgent(lastAgent?.provider ? lastAgent : firstChoice(providers, providers[0]?.id ?? ""));
     setReviewer(settings?.reviewer.enabled ? settings.reviewer : { provider: "", model: "", effort: "" });
+    setDelegate(settings?.delegate ?? false);
     setRunNow(false);
   }, [open]);
 
@@ -51,7 +53,7 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
     setBusy(true);
     localStorage.setItem(LAST_PROJECT, projectId);
     const created = await run(() =>
-      api.createCard({ projectId, title: title.trim(), body, provider: agent.provider, model: agent.model, effort: agent.effort, reviewer, status }),
+      api.createCard({ projectId, title: title.trim(), body, provider: agent.provider, model: agent.model, effort: agent.effort, reviewer, delegate, status }),
     );
     // runNow isn't part of the create body, so set it right after.
     const card = created && runNow ? ((await run(() => api.updateCard(created.id, { runNow: true }))) ?? created) : created;
@@ -127,7 +129,15 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
                 className="min-h-32 resize-none"
               />
             </Field>
-            <AgentPicker agent={agent} reviewer={reviewer} onAgent={setAgent} onReviewer={setReviewer} providers={providers} />
+            <AgentPicker
+              agent={agent}
+              reviewer={reviewer}
+              delegate={delegate}
+              onAgent={setAgent}
+              onReviewer={setReviewer}
+              onDelegate={setDelegate}
+              providers={providers}
+            />
             <label className="flex cursor-pointer items-center justify-between rounded-xl border border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2.5">
               <span className="flex items-center gap-2.5">
                 <Zap className="size-4 text-amber" />

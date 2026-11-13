@@ -274,7 +274,12 @@ func (r *Runner) build(card Card, project Project, wt string, choice AgentChoice
 	var res agentResult
 	_ = os.Remove(filepath.Join(wt, resultFile))
 	prompt := buildPrompt(card, project, wt, checkOutput)
-	if err := r.runAgent(card.ID, "build", choice, wt, prompt); err != nil {
+	agents := ""
+	if card.Delegate && choice.Provider == "claude" {
+		prompt += delegatePrompt
+		agents = runnerAgents
+	}
+	if err := r.runAgent(card.ID, "build", choice, wt, prompt, agents); err != nil {
 		return res, err
 	}
 	b, err := os.ReadFile(filepath.Join(wt, resultFile))
@@ -312,7 +317,7 @@ func (r *Runner) review(card Card, project Project, wt string, choice AgentChoic
 	head, _ := git(wt, "rev-parse", "HEAD")
 	head = strings.TrimSpace(head)
 	prompt := reviewPrompt(card, project)
-	if err := r.runAgent(card.ID, "review", choice, wt, prompt); err != nil {
+	if err := r.runAgent(card.ID, "review", choice, wt, prompt, ""); err != nil {
 		r.note(card.ID, "Code review step failed and was skipped: "+err.Error())
 		_, _ = git(wt, "reset", "--hard", head)
 		return
@@ -605,12 +610,12 @@ func (r *Runner) logPath(runID string) string {
 	return filepath.Join(r.runDir(runID), "log.txt")
 }
 
-func (r *Runner) runAgent(cardID, step string, choice AgentChoice, dir, prompt string) error {
+func (r *Runner) runAgent(cardID, step string, choice AgentChoice, dir, prompt, agents string) error {
 	run, err := r.store.StartRun(cardID, step, choice)
 	if err != nil {
 		return err
 	}
-	cmd := agentCommand(choice, dir, prompt)
+	cmd := agentCommand(choice, dir, prompt, agents)
 	var format func(io.Writer) io.Writer
 	if cmd.Args[0] == "claude" {
 		format = newClaudeLog

@@ -227,7 +227,8 @@ func codexDefaultModel() string {
 }
 
 // agentCommand builds the headless CLI invocation for one agent run inside dir.
-func agentCommand(choice AgentChoice, dir, prompt string) *exec.Cmd {
+// agents is a Claude --agents JSON ("" = none); other providers ignore it.
+func agentCommand(choice AgentChoice, dir, prompt, agents string) *exec.Cmd {
 	var args []string
 	var name string
 	switch choice.Provider {
@@ -259,6 +260,9 @@ func agentCommand(choice AgentChoice, dir, prompt string) *exec.Cmd {
 		}
 		if choice.Effort != "" {
 			args = append(args, "--effort", choice.Effort)
+		}
+		if agents != "" {
+			args = append(args, "--agents", agents)
 		}
 	}
 	cmd := exec.Command(name, args...)
