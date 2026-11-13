@@ -7,7 +7,8 @@ You write a card and pick a project. You only look at results, never code.
 ## Decisions
 
 - Cards are free text plus a project folder. No project-specific logic in Nightshift.
-- Provider, model and effort can be set per card; empty means "use the default from Settings".
+- Every card picks its own builder (provider, model, effort) and its own reviewer (or no review).
+  The new-card form starts from the last card's choices.
 - Changes with no visible effect ship automatically once all checks pass.
 - Visible changes wait for you in Review (max 3 cards, configurable).
 - "Live" = merge to main, push if a remote exists, run the project's deploy command,
@@ -78,8 +79,10 @@ New cards don't start while `review` holds `maxReview` cards.
 | codex    | `codex exec -m <m> -c model_reasoning_effort=<e> --dangerously-bypass-approvals-and-sandbox -C <dir> <prompt>` |
 | grok     | `grok -p <prompt> -m <m> --reasoning-effort <e> --always-approve --cwd <dir>`                              |
 
-Models: Claude uses aliases (`fable`, `opus`, `sonnet`, `haiku`); Codex reads `~/.codex/models_cache.json`;
-Grok reads `~/.grok/models_cache.json`.
+Models: Claude lists the newest model of each family with its full id (`claude-fable-5-2`, …) from
+`https://api.anthropic.com/v1/models` (Claude Code login, cached 1 h; falls back to the aliases);
+Codex reads `~/.codex/models_cache.json` (with each model's own effort levels); Grok reads
+`~/.grok/models_cache.json`.
 
 Usage: Claude from `https://api.anthropic.com/api/oauth/usage` (token from the Keychain item
 `Claude Code-credentials`), Codex from the newest `rate_limits` in `~/.codex/sessions/**/*.jsonl`,
@@ -114,6 +117,7 @@ interface Card {
   provider: ProviderId | "";   // "" = default from settings
   model: string;               // "" = default
   effort: string;              // "" = default
+  reviewer: AgentPick | null;  // provider "" = no review; null on old cards = settings reviewer
   runNow: boolean;
   position: number;            // sort order inside a column, ascending
   question: string;            // set when the agent asks something (status needs_you)
@@ -166,13 +170,14 @@ interface UsageWindow { name: string; usedPercent: number; resetsAt: string | nu
 interface ProviderUsage { provider: ProviderId; available: boolean; error: string; windows: UsageWindow[] }
 interface Usage { providers: ProviderUsage[]; updatedAt: string }
 
-interface ModelInfo { id: string; name: string }
+interface ModelInfo { id: string; name: string; efforts?: string[] } // efforts empty = provider's
+interface AgentPick { provider: ProviderId | ""; model: string; effort: string }
 interface ProviderInfo { id: ProviderId; name: string; models: ModelInfo[]; efforts: string[] }
 
 interface AgentChoice { provider: ProviderId; model: string; effort: string }
 interface Settings {
-  defaults: AgentChoice;                         // builder
-  reviewer: AgentChoice & { enabled: boolean };  // code review step
+  defaults: AgentChoice;                         // last card's builder (prefills the new-card form)
+  reviewer: AgentChoice & { enabled: boolean };  // last card's reviewer
   quietHours: { start: string; end: string };    // "23:00", "07:00" local time
   maxReview: number;                             // default 3
   maxParallel: number;                           // default 1
@@ -190,8 +195,8 @@ interface Settings {
 |--------|--------------------------------|----------------------------------------|-----------------|
 | GET    | `/api/health`                  |                                        | `{ok:true}` (no token needed) |
 | GET    | `/api/cards`                   |                                        | `Card[]`        |
-| POST   | `/api/cards`                   | `{projectId,title,body,provider?,model?,effort?,status?,runNow?}` | `Card` |
-| PATCH  | `/api/cards/{id}`              | any of `title,body,projectId,provider,model,effort,runNow` | `Card` |
+| POST   | `/api/cards`                   | `{projectId,title,body,provider?,model?,effort?,reviewer?,status?,runNow?}` | `Card` |
+| PATCH  | `/api/cards/{id}`              | any of `title,body,projectId,provider,model,effort,reviewer,runNow` | `Card` |
 | DELETE | `/api/cards/{id}`              |                                        | `{ok:true}`     |
 | POST   | `/api/cards/{id}/move`         | `{status,position}` (user may move between inbox/queue only, and to/from done) | `Card` |
 | POST   | `/api/cards/{id}/answer`       | `{text}` → note, back to `queue`       | `Card`          |

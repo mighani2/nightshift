@@ -107,14 +107,15 @@ func (a *API) listCards(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		ProjectID string `json:"projectId"`
-		Title     string `json:"title"`
-		Body      string `json:"body"`
-		Provider  string `json:"provider"`
-		Model     string `json:"model"`
-		Effort    string `json:"effort"`
-		Status    string `json:"status"`
-		RunNow    bool   `json:"runNow"`
+		ProjectID string       `json:"projectId"`
+		Title     string       `json:"title"`
+		Body      string       `json:"body"`
+		Provider  string       `json:"provider"`
+		Model     string       `json:"model"`
+		Effort    string       `json:"effort"`
+		Reviewer  *AgentChoice `json:"reviewer"`
+		Status    string       `json:"status"`
+		RunNow    bool         `json:"runNow"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -130,12 +131,35 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 	if in.Status != StatusInbox && in.Status != StatusQueue {
 		in.Status = StatusInbox
 	}
-	if !validProvider(in.Provider) {
+	if !validProvider(in.Provider) || (in.Reviewer != nil && !validProvider(in.Reviewer.Provider)) {
 		httpError(w, 400, "unknown provider")
 		return
 	}
-	c, err := a.store.CreateCard(Card{ProjectID: in.ProjectID, Title: strings.TrimSpace(in.Title), Body: in.Body,
-		Provider: in.Provider, Model: in.Model, Effort: in.Effort, Status: in.Status, RunNow: in.RunNow})
+	// Every card stores its own builder and reviewer; missing ones come from the last card.
+	st := a.store.Settings()
+	card := Card{ProjectID: in.ProjectID, Title: strings.TrimSpace(in.Title), Body: in.Body,
+		Provider: in.Provider, Model: in.Model, Effort: in.Effort, Status: in.Status, RunNow: in.RunNow}
+	builder := resolveChoice(card, st)
+	card.Provider, card.Model, card.Effort = builder.Provider, builder.Model, builder.Effort
+	if in.Reviewer != nil {
+		card.Reviewer = in.Reviewer
+	} else {
+		rv, ok := resolveReviewer(card, st)
+		if !ok {
+			rv = AgentChoice{}
+		}
+		card.Reviewer = &rv
+	}
+	st.Defaults = builder
+	if card.Reviewer.Provider != "" {
+		st.Reviewer.AgentChoice = *card.Reviewer
+	}
+	st.Reviewer.Enabled = card.Reviewer.Provider != ""
+	if err := a.store.SaveSettings(st); err != nil {
+		httpError(w, 500, err.Error())
+		return
+	}
+	c, err := a.store.CreateCard(card)
 	if err != nil {
 		httpError(w, 500, err.Error())
 		return
@@ -145,18 +169,19 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) patchCard(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Title     *string `json:"title"`
-		Body      *string `json:"body"`
-		ProjectID *string `json:"projectId"`
-		Provider  *string `json:"provider"`
-		Model     *string `json:"model"`
-		Effort    *string `json:"effort"`
-		RunNow    *bool   `json:"runNow"`
+		Title     *string      `json:"title"`
+		Body      *string      `json:"body"`
+		ProjectID *string      `json:"projectId"`
+		Provider  *string      `json:"provider"`
+		Model     *string      `json:"model"`
+		Effort    *string      `json:"effort"`
+		Reviewer  *AgentChoice `json:"reviewer"`
+		RunNow    *bool        `json:"runNow"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if in.Provider != nil && !validProvider(*in.Provider) {
+	if (in.Provider != nil && !validProvider(*in.Provider)) || (in.Reviewer != nil && !validProvider(in.Reviewer.Provider)) {
 		httpError(w, 400, "unknown provider")
 		return
 	}
@@ -176,6 +201,9 @@ func (a *API) patchCard(w http.ResponseWriter, r *http.Request) {
 		set(&c.Provider, in.Provider)
 		set(&c.Model, in.Model)
 		set(&c.Effort, in.Effort)
+		if in.Reviewer != nil {
+			c.Reviewer = in.Reviewer
+		}
 		if in.RunNow != nil {
 			c.RunNow = *in.RunNow
 		}

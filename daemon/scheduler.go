@@ -63,8 +63,8 @@ func (s *Scheduler) Tick() {
 // mayStart checks every provider a card will use: the builder and, later in the run, the reviewer.
 func (s *Scheduler) mayStart(c Card, st Settings, t time.Time) bool {
 	providers := []string{resolveChoice(c, st).Provider}
-	if st.Reviewer.Enabled && st.Reviewer.Provider != providers[0] {
-		providers = append(providers, st.Reviewer.Provider)
+	if rv, ok := resolveReviewer(c, st); ok && rv.Provider != providers[0] {
+		providers = append(providers, rv.Provider)
 	}
 	for _, p := range providers {
 		if ok, _ := s.allowed(p, st, t); !ok {

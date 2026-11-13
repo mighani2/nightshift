@@ -206,8 +206,8 @@ func (r *Runner) process(cardID string) {
 		return
 	}
 
-	if st.Reviewer.Enabled {
-		r.review(card, project, wt, st.Reviewer.AgentChoice)
+	if reviewer, ok := resolveReviewer(card, st); ok {
+		r.review(card, project, wt, reviewer)
 	}
 
 	if res.Visible {

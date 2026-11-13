@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
-import { Bot, Clock, Gauge, Hammer, Loader2, Network, ShieldCheck, Wifi } from "lucide-react";
+import { Bot, Clock, Gauge, Loader2, Network, Wifi } from "lucide-react";
 import { api, getRemote, type Settings } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { AgentSelects, Field } from "./AgentSelects";
+import { Field } from "./AgentSelects";
 import { ConnectionDialog } from "./ConnectionDialog";
 
 export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
-  const { settings, providers, refreshMeta, run } = useStore();
+  const { settings, refreshMeta, run } = useStore();
   const [draft, setDraft] = useState<Settings | null>(settings);
   const [saving, setSaving] = useState(false);
   const [connectionOpen, setConnectionOpen] = useState(false);
@@ -39,33 +39,10 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
       <DialogContent onOpenAutoFocus={(e) => e.preventDefault()} className="glass flex max-h-[88vh] flex-col gap-5 p-6 sm:max-w-xl">
         <DialogHeader>
           <DialogTitle className="text-lg">Settings</DialogTitle>
-          <DialogDescription>Who does the work, when, and how much at once.</DialogDescription>
+          <DialogDescription>When the night shift works, and how much at once. Each card picks its own model.</DialogDescription>
         </DialogHeader>
 
         <div className="thin-scroll -mx-6 flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-2">
-          <Section icon={<Hammer className="size-4" />} title="Builder" hint="Used by cards that leave provider, model or effort on default.">
-            <AgentSelects
-              value={draft.defaults}
-              onChange={(v) => v.provider && set({ defaults: { provider: v.provider, model: v.model, effort: v.effort } })}
-              providers={providers}
-            />
-          </Section>
-
-          <Section
-            icon={<ShieldCheck className="size-4" />}
-            title="Code reviewer"
-            hint="Reviews every branch, fixes what it finds, then the checks run again."
-            action={<Switch checked={draft.reviewer.enabled} onCheckedChange={(enabled) => set({ reviewer: { ...draft.reviewer, enabled } })} />}
-          >
-            <div className={draft.reviewer.enabled ? "" : "pointer-events-none opacity-40"}>
-              <AgentSelects
-                value={draft.reviewer}
-                onChange={(v) => v.provider && set({ reviewer: { ...draft.reviewer, provider: v.provider, model: v.model, effort: v.effort } })}
-                providers={providers}
-              />
-            </div>
-          </Section>
-
           <Section icon={<Clock className="size-4" />} title="Quiet hours" hint="Queued cards start inside this window when quota is left.">
             <div className="grid grid-cols-3 gap-3">
               <Field label="From">

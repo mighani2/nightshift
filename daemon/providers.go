@@ -2,16 +2,24 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
+	"sync"
+	"time"
 )
 
 type ModelInfo struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Efforts []string `json:"efforts"` // levels this model supports; empty = the provider's
 }
 
 type ProviderInfo struct {
@@ -32,9 +40,7 @@ func homePath(parts ...string) string {
 // so new models show up without a Nightshift update.
 func Providers() []ProviderInfo {
 	return []ProviderInfo{
-		{ID: "claude", Name: "Claude", Efforts: []string{"low", "medium", "high", "xhigh", "max"}, Models: []ModelInfo{
-			{ID: "fable", Name: "Fable"}, {ID: "opus", Name: "Opus"}, {ID: "sonnet", Name: "Sonnet"}, {ID: "haiku", Name: "Haiku"},
-		}},
+		{ID: "claude", Name: "Claude", Efforts: []string{"low", "medium", "high", "xhigh", "max"}, Models: claudeModels()},
 		codexProvider(),
 		grokProvider(),
 	}
@@ -65,15 +71,99 @@ func codexProvider() ProviderInfo {
 		if name == "" {
 			name = m.Slug
 		}
-		p.Models = append(p.Models, ModelInfo{ID: m.Slug, Name: name})
+		levels := map[string]bool{}
 		for _, l := range m.Levels {
 			seen[l.Effort] = true
+			levels[l.Effort] = true
 		}
+		p.Models = append(p.Models, ModelInfo{ID: m.Slug, Name: name, Efforts: ordered(levels)})
 	}
 	if len(seen) > 0 {
 		p.Efforts = ordered(seen)
 	}
 	return p
+}
+
+var claudeModelCache struct {
+	sync.Mutex
+	models []ModelInfo
+	at     time.Time
+}
+
+// claudeModels lists the newest model of each Claude family (Fable, Opus, Sonnet, Haiku) with its
+// full version id, from the Anthropic models endpoint. Cached for an hour; aliases if it fails.
+func claudeModels() []ModelInfo {
+	c := &claudeModelCache
+	c.Lock()
+	defer c.Unlock()
+	if c.models != nil && time.Since(c.at) < time.Hour {
+		return c.models
+	}
+	models, err := fetchClaudeModels()
+	if err != nil {
+		log.Println("claude models:", err)
+		if c.models != nil {
+			return c.models
+		}
+		return []ModelInfo{{ID: "fable", Name: "Fable (latest)"}, {ID: "opus", Name: "Opus (latest)"},
+			{ID: "sonnet", Name: "Sonnet (latest)"}, {ID: "haiku", Name: "Haiku (latest)"}}
+	}
+	c.models, c.at = models, time.Now()
+	return models
+}
+
+func fetchClaudeModels() ([]ModelInfo, error) {
+	req, err := claudeRequest("https://api.anthropic.com/v1/models?limit=100")
+	if err != nil {
+		return nil, err
+	}
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("models endpoint returned %s", resp.Status)
+	}
+	var body struct {
+		Data []struct {
+			ID          string `json:"id"`
+			DisplayName string `json:"display_name"`
+			CreatedAt   string `json:"created_at"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return nil, err
+	}
+	sort.SliceStable(body.Data, func(i, j int) bool { return body.Data[i].CreatedAt > body.Data[j].CreatedAt })
+	family := map[string]bool{}
+	out := []ModelInfo{}
+	for _, m := range body.Data {
+		parts := strings.Split(m.ID, "-") // claude-<family>-<version>
+		if len(parts) < 3 || parts[0] != "claude" || family[parts[1]] {
+			continue
+		}
+		family[parts[1]] = true
+		out = append(out, ModelInfo{ID: m.ID, Name: strings.TrimPrefix(m.DisplayName, "Claude ")})
+	}
+	if len(out) == 0 {
+		return nil, errors.New("no models")
+	}
+	// Fable first, then Opus, Sonnet, Haiku.
+	rank := map[string]int{"fable": 0, "opus": 1, "sonnet": 2, "haiku": 3}
+	sort.SliceStable(out, func(i, j int) bool {
+		fi, fj := strings.Split(out[i].ID, "-")[1], strings.Split(out[j].ID, "-")[1]
+		ri, ok := rank[fi]
+		if !ok {
+			ri = 9
+		}
+		rj, ok := rank[fj]
+		if !ok {
+			rj = 9
+		}
+		return ri < rj
+	})
+	return out, nil
 }
 
 func grokProvider() ProviderInfo {
@@ -159,6 +249,14 @@ func agentCommand(choice AgentChoice, dir, prompt string) *exec.Cmd {
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
 	return cmd
+}
+
+// resolveReviewer returns the card's reviewer and whether there is one.
+func resolveReviewer(c Card, st Settings) (AgentChoice, bool) {
+	if c.Reviewer != nil {
+		return *c.Reviewer, c.Reviewer.Provider != ""
+	}
+	return st.Reviewer.AgentChoice, st.Reviewer.Enabled
 }
 
 // resolveChoice fills empty card fields from the settings defaults.

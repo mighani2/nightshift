@@ -34,7 +34,8 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { AgentSelects, Field } from "./AgentSelects";
+import { AgentPicker } from "./AgentPicker";
+import { Field } from "./AgentSelects";
 
 interface Props {
   cardId: string | null;
@@ -153,11 +154,12 @@ function CardDetail({ card, onClose }: { card: Card; onClose: () => void }) {
                 </SelectContent>
               </Select>
             </Field>
-            <AgentSelects
-              value={{ provider: card.provider, model: card.model, effort: card.effort }}
-              onChange={(v) => patch(v)}
+            <AgentPicker
+              agent={{ provider: card.provider, model: card.model, effort: card.effort }}
+              reviewer={card.reviewer ?? (settings?.reviewer.enabled ? settings.reviewer : { provider: "", model: "", effort: "" })}
+              onAgent={(v) => patch(v)}
+              onReviewer={(reviewer) => patch({ reviewer })}
               providers={providers}
-              defaults={settings?.defaults}
             />
             <label className="flex cursor-pointer items-center justify-between rounded-xl border border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2.5">
               <span className="flex items-center gap-2.5 text-sm font-medium">

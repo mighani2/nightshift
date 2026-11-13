@@ -19,6 +19,8 @@ export interface Card {
   provider: ProviderId | "";
   model: string;
   effort: string;
+  /** Reviews and fixes the branch after the build; provider "" = no review. null on old cards. */
+  reviewer?: AgentPick | null;
   runNow: boolean;
   position: number;
   question: string;
@@ -86,6 +88,15 @@ export interface Usage {
 export interface ModelInfo {
   id: string;
   name: string;
+  /** Effort levels this model supports; empty = the provider's list. */
+  efforts?: string[];
+}
+
+/** A card's provider/model/effort; provider "" = none (reviewer) or not set. */
+export interface AgentPick {
+  provider: ProviderId | "";
+  model: string;
+  effort: string;
 }
 export interface ProviderInfo {
   id: ProviderId;
@@ -119,10 +130,11 @@ export interface NewCard {
   provider?: ProviderId | "";
   model?: string;
   effort?: string;
+  reviewer?: AgentPick;
   status?: Status;
 }
 
-export type CardPatch = Partial<Pick<Card, "title" | "body" | "projectId" | "provider" | "model" | "effort" | "runNow">>;
+export type CardPatch = Partial<Pick<Card, "title" | "body" | "projectId" | "provider" | "model" | "effort" | "reviewer" | "runNow">>;
 export type ProjectPatch = { name?: string; baseBranch?: string; profile?: Profile | null };
 
 const LOCAL_URL = "http://127.0.0.1:47777";

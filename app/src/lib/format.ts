@@ -1,4 +1,4 @@
-import type { Card, ProviderInfo, Settings, Status } from "./api";
+import type { Card, ProviderInfo, Status } from "./api";
 
 export const COLUMNS: { id: Status; title: string; hint: string }[] = [
   { id: "inbox", title: "Inbox", hint: "Drafts. Nothing here runs." },
@@ -44,16 +44,12 @@ export function modelName(providers: ProviderInfo[], providerId: string, modelId
   return providers.find((p) => p.id === providerId)?.models.find((m) => m.id === modelId)?.name ?? modelId;
 }
 
-/** "claude · opus · high", with "default" for empty parts; null when everything is default. */
+/** "Fable 5.2 · high", or null when the card has no model set. */
 export function agentLabel(card: Pick<Card, "provider" | "model" | "effort">, providers: ProviderInfo[]): string | null {
-  if (!card.provider && !card.model && !card.effort) return null;
-  const parts = [card.provider ? providerName(providers, card.provider) : "default", card.model ? modelName(providers, card.provider, card.model) : "default"];
+  if (!card.provider) return null;
+  const parts = [card.model ? modelName(providers, card.provider, card.model) : providerName(providers, card.provider)];
   if (card.effort) parts.push(card.effort);
   return parts.join(" · ");
-}
-
-export function effectiveProvider(card: Pick<Card, "provider">, settings: Settings | null) {
-  return card.provider || settings?.defaults.provider || "";
 }
 
 export function formatReset(iso: string | null): string {

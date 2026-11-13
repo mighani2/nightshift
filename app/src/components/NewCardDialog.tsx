@@ -9,7 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { AgentSelects, Field, type AgentValue } from "./AgentSelects";
+import { AgentPicker } from "./AgentPicker";
+import { Field, firstChoice, type AgentValue } from "./AgentSelects";
 
 const LAST_PROJECT = "nightshift.lastProjectId";
 
@@ -25,6 +26,7 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [agent, setAgent] = useState<AgentValue>({ provider: "", model: "", effort: "" });
+  const [reviewer, setReviewer] = useState<AgentValue>({ provider: "", model: "", effort: "" });
   const [runNow, setRunNow] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -35,18 +37,21 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
     setProjectId(projects.some((p) => p.id === last) ? last! : projects.length === 1 ? projects[0].id : "");
     setTitle("");
     setBody("");
-    setAgent({ provider: "", model: "", effort: "" });
+    // Start from the last card's choices (the daemon keeps them in settings).
+    const lastAgent = settings?.defaults;
+    setAgent(lastAgent?.provider ? lastAgent : firstChoice(providers, providers[0]?.id ?? ""));
+    setReviewer(settings?.reviewer.enabled ? settings.reviewer : { provider: "", model: "", effort: "" });
     setRunNow(false);
   }, [open]);
 
-  const valid = !!projectId && title.trim().length > 0;
+  const valid = !!projectId && title.trim().length > 0 && !!agent.provider;
 
   const submit = async (status: Status) => {
     if (!valid || busy) return;
     setBusy(true);
     localStorage.setItem(LAST_PROJECT, projectId);
     const created = await run(() =>
-      api.createCard({ projectId, title: title.trim(), body, provider: agent.provider, model: agent.model, effort: agent.effort, status }),
+      api.createCard({ projectId, title: title.trim(), body, provider: agent.provider, model: agent.model, effort: agent.effort, reviewer, status }),
     );
     // runNow isn't part of the create body, so set it right after.
     const card = created && runNow ? ((await run(() => api.updateCard(created.id, { runNow: true }))) ?? created) : created;
@@ -122,7 +127,7 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
                 className="min-h-32 resize-none"
               />
             </Field>
-            <AgentSelects value={agent} onChange={setAgent} providers={providers} defaults={settings?.defaults} />
+            <AgentPicker agent={agent} reviewer={reviewer} onAgent={setAgent} onReviewer={setReviewer} providers={providers} />
             <label className="flex cursor-pointer items-center justify-between rounded-xl border border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2.5">
               <span className="flex items-center gap-2.5">
                 <Zap className="size-4 text-amber" />

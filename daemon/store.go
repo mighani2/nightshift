@@ -32,28 +32,31 @@ type Note struct {
 }
 
 type Card struct {
-	ID        string   `json:"id"`
-	ProjectID string   `json:"projectId"`
-	Title     string   `json:"title"`
-	Body      string   `json:"body"`
-	Status    string   `json:"status"`
-	Provider  string   `json:"provider"`
-	Model     string   `json:"model"`
-	Effort    string   `json:"effort"`
-	RunNow    bool     `json:"runNow"`
-	Position  float64  `json:"position"`
-	Question  string   `json:"question"`
-	Failure   string   `json:"failure"`
-	Summary   string   `json:"summary"`
-	HowToTest string   `json:"howToTest"`
-	Visible   bool     `json:"visible"`
-	Before    []string `json:"before"`
-	After     []string `json:"after"`
-	AppPath   string   `json:"appPath"`
-	Branch    string   `json:"branch"`
-	Notes     []Note   `json:"notes"`
-	CreatedAt string   `json:"createdAt"`
-	UpdatedAt string   `json:"updatedAt"`
+	ID        string `json:"id"`
+	ProjectID string `json:"projectId"`
+	Title     string `json:"title"`
+	Body      string `json:"body"`
+	Status    string `json:"status"`
+	Provider  string `json:"provider"`
+	Model     string `json:"model"`
+	Effort    string `json:"effort"`
+	RunNow    bool   `json:"runNow"`
+	// Reviewer reviews and fixes the branch after the build. Provider "" = no review.
+	// nil only on cards made before per-card reviewers: they use the settings reviewer.
+	Reviewer  *AgentChoice `json:"reviewer"`
+	Position  float64      `json:"position"`
+	Question  string       `json:"question"`
+	Failure   string       `json:"failure"`
+	Summary   string       `json:"summary"`
+	HowToTest string       `json:"howToTest"`
+	Visible   bool         `json:"visible"`
+	Before    []string     `json:"before"`
+	After     []string     `json:"after"`
+	AppPath   string       `json:"appPath"`
+	Branch    string       `json:"branch"`
+	Notes     []Note       `json:"notes"`
+	CreatedAt string       `json:"createdAt"`
+	UpdatedAt string       `json:"updatedAt"`
 }
 
 type Run struct {
@@ -95,6 +98,8 @@ type AgentChoice struct {
 }
 
 type Settings struct {
+	// Defaults and Reviewer are the choices of the last card you created; the new-card form
+	// starts from them. Older cards with empty fields still fall back to them.
 	Defaults AgentChoice `json:"defaults"`
 	Reviewer struct {
 		AgentChoice

@@ -72,10 +72,11 @@ func failed(provider string, err error) ProviderUsage {
 }
 
 // claudeUsage reads the same OAuth usage endpoint Claude Code uses for /usage.
-func claudeUsage() ProviderUsage {
+// claudeRequest builds a GET to the Anthropic API with the Claude Code login from the Keychain.
+func claudeRequest(url string) (*http.Request, error) {
 	raw, err := exec.Command("security", "find-generic-password", "-s", "Claude Code-credentials", "-w").Output()
 	if err != nil {
-		return failed("claude", errors.New("Claude Code login not found in Keychain"))
+		return nil, errors.New("Claude Code login not found in Keychain")
 	}
 	var cred struct {
 		ClaudeAiOauth struct {
@@ -83,11 +84,20 @@ func claudeUsage() ProviderUsage {
 		} `json:"claudeAiOauth"`
 	}
 	if err := json.Unmarshal(bytes.TrimSpace(raw), &cred); err != nil || cred.ClaudeAiOauth.AccessToken == "" {
-		return failed("claude", errors.New("cannot read Claude Code credentials"))
+		return nil, errors.New("cannot read Claude Code credentials")
 	}
-	req, _ := http.NewRequest("GET", "https://api.anthropic.com/api/oauth/usage", nil)
+	req, _ := http.NewRequest("GET", url, nil)
 	req.Header.Set("Authorization", "Bearer "+cred.ClaudeAiOauth.AccessToken)
 	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
+	req.Header.Set("anthropic-version", "2023-06-01")
+	return req, nil
+}
+
+func claudeUsage() ProviderUsage {
+	req, err := claudeRequest("https://api.anthropic.com/api/oauth/usage")
+	if err != nil {
+		return failed("claude", err)
+	}
 	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
 	if err != nil {
 		return failed("claude", err)
