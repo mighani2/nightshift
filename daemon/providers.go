@@ -171,7 +171,10 @@ func grokProvider() ProviderInfo {
 	var cache struct {
 		Models map[string]struct {
 			Info struct {
-				Name string `json:"name"`
+				Name    string `json:"name"`
+				Efforts []struct {
+					Value string `json:"value"`
+				} `json:"reasoning_efforts"`
 			} `json:"info"`
 		} `json:"models"`
 	}
@@ -184,9 +187,20 @@ func grokProvider() ProviderInfo {
 		if name == "" {
 			name = id
 		}
-		p.Models = append(p.Models, ModelInfo{ID: id, Name: name})
+		levels := map[string]bool{}
+		for _, e := range m.Info.Efforts {
+			levels[e.Value] = true
+		}
+		p.Models = append(p.Models, ModelInfo{ID: id, Name: name, Efforts: ordered(levels)})
 	}
-	sort.Slice(p.Models, func(i, j int) bool { return p.Models[i].ID > p.Models[j].ID })
+	// Newest first; "grok-4.7" before its variants like "grok-4.7-build-fast".
+	sort.Slice(p.Models, func(i, j int) bool {
+		a, b := p.Models[i].ID, p.Models[j].ID
+		if strings.HasPrefix(b, a) || strings.HasPrefix(a, b) {
+			return len(a) < len(b)
+		}
+		return a > b
+	})
 	return p
 }
 
