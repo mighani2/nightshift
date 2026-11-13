@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestWithRunner(t *testing.T) {
+func TestClaudeOptions(t *testing.T) {
 	claude := AgentChoice{Provider: "claude"}
 	cases := []struct {
 		mode    string
@@ -20,12 +20,33 @@ func TestWithRunner(t *testing.T) {
 		{"on", AgentChoice{Provider: "codex"}, false, ""},
 	}
 	for _, c := range cases {
-		prompt, agents := withRunner(Card{Delegate: c.mode}, c.choice, "base")
-		if (agents != "") != c.agents {
-			t.Errorf("%s/%s: agents = %q", c.mode, c.choice.Provider, agents)
+		prompt, o := claudeOptions(Card{Delegate: c.mode}, c.choice, "base")
+		if (o.Agents != "") != c.agents {
+			t.Errorf("%s/%s: agents = %q", c.mode, c.choice.Provider, o.Agents)
 		}
 		if c.section == "" && prompt != "base" || c.section != "" && !strings.HasSuffix(prompt, c.section) {
 			t.Errorf("%s/%s: wrong prompt %q", c.mode, c.choice.Provider, prompt)
 		}
+	}
+}
+
+func TestSubagentModel(t *testing.T) {
+	cases := map[string]string{"": "", "inherit": "", "sonnet": "sonnet", "haiku": "haiku"}
+	for in, want := range cases {
+		_, o := claudeOptions(Card{SubagentModel: in}, AgentChoice{Provider: "claude"}, "")
+		if o.SubagentModel != want {
+			t.Errorf("%q: got %q, want %q", in, o.SubagentModel, want)
+		}
+		cmd := agentCommand(AgentChoice{Provider: "claude"}, ".", "p", o)
+		has := false
+		for _, e := range cmd.Env {
+			has = has || e == "CLAUDE_CODE_SUBAGENT_MODEL="+want
+		}
+		if has != (want != "") {
+			t.Errorf("%q: env set = %v", in, has)
+		}
+	}
+	if _, o := claudeOptions(Card{SubagentModel: "sonnet"}, AgentChoice{Provider: "codex"}, ""); o.SubagentModel != "" {
+		t.Error("codex must not get a subagent model")
 	}
 }

@@ -159,8 +159,10 @@ function CardDetail({ card, onClose }: { card: Card; onClose: () => void }) {
               reviewer={card.reviewer ?? (settings?.reviewer.enabled ? settings.reviewer : { provider: "", model: "", effort: "" })}
               onAgent={(v) => patch(v)}
               delegate={card.delegate || "auto"}
+              subagentModel={card.subagentModel || "inherit"}
               onReviewer={(reviewer) => patch({ reviewer })}
               onDelegate={(delegate) => patch({ delegate })}
+              onSubagentModel={(subagentModel) => patch({ subagentModel })}
               providers={providers}
             />
             <label className="flex cursor-pointer items-center justify-between rounded-xl border border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2.5">

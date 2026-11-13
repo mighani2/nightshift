@@ -47,20 +47,23 @@ type Card struct {
 	// Delegate gives Claude steps (build and review) a cheap "runner" subagent for mechanical work
 	// (docker, builds, tests, logs): "off", "on" (always hand it over), "auto" (the model decides).
 	// "" = auto. Ignored for other providers.
-	Delegate  string   `json:"delegate"`
-	Position  float64  `json:"position"`
-	Question  string   `json:"question"`
-	Failure   string   `json:"failure"`
-	Summary   string   `json:"summary"`
-	HowToTest string   `json:"howToTest"`
-	Visible   bool     `json:"visible"`
-	Before    []string `json:"before"`
-	After     []string `json:"after"`
-	AppPath   string   `json:"appPath"`
-	Branch    string   `json:"branch"`
-	Notes     []Note   `json:"notes"`
-	CreatedAt string   `json:"createdAt"`
-	UpdatedAt string   `json:"updatedAt"`
+	Delegate string `json:"delegate"`
+	// SubagentModel is the model of subagents a Claude step starts itself (general-purpose etc.):
+	// "inherit" (the step's own model), "sonnet" or "haiku". "" = inherit. The runner stays on Haiku.
+	SubagentModel string   `json:"subagentModel"`
+	Position      float64  `json:"position"`
+	Question      string   `json:"question"`
+	Failure       string   `json:"failure"`
+	Summary       string   `json:"summary"`
+	HowToTest     string   `json:"howToTest"`
+	Visible       bool     `json:"visible"`
+	Before        []string `json:"before"`
+	After         []string `json:"after"`
+	AppPath       string   `json:"appPath"`
+	Branch        string   `json:"branch"`
+	Notes         []Note   `json:"notes"`
+	CreatedAt     string   `json:"createdAt"`
+	UpdatedAt     string   `json:"updatedAt"`
 }
 
 type Run struct {
@@ -109,8 +112,9 @@ type Settings struct {
 		AgentChoice
 		Enabled bool `json:"enabled"`
 	} `json:"reviewer"`
-	Delegate   string `json:"delegate"` // last card's delegate mode
-	QuietHours struct {
+	Delegate      string `json:"delegate"`      // last card's delegate mode
+	SubagentModel string `json:"subagentModel"` // last card's subagent model
+	QuietHours    struct {
 		Start string `json:"start"`
 		End   string `json:"end"`
 	} `json:"quietHours"`

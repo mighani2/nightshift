@@ -123,14 +123,32 @@ keep the thinking (reading and writing code, design, deciding what to fix) on yo
 
 func validDelegate(m string) bool { return m == "" || m == "off" || m == "on" || m == "auto" }
 
-// withRunner adds the runner subagent and its prompt section to a Claude step, per the card's
-// delegate mode. Returns the prompt and the --agents JSON ("" = none).
-func withRunner(card Card, choice AgentChoice, prompt string) (string, string) {
-	if choice.Provider != "claude" || card.Delegate == "off" {
-		return prompt, ""
+func validSubagentModel(m string) bool {
+	return m == "" || m == "inherit" || m == "sonnet" || m == "haiku"
+}
+
+// claudeOpts are the Claude-only extras of one run.
+type claudeOpts struct {
+	Agents        string // --agents JSON, "" = none
+	SubagentModel string // CLAUDE_CODE_SUBAGENT_MODEL, "" = subagents use the step's model
+}
+
+// claudeOptions adds the runner subagent (per the card's delegate mode) and the subagent model to a
+// Claude step. Other providers get the prompt back unchanged.
+func claudeOptions(card Card, choice AgentChoice, prompt string) (string, claudeOpts) {
+	var o claudeOpts
+	if choice.Provider != "claude" {
+		return prompt, o
 	}
-	if card.Delegate == "on" {
-		return prompt + delegateOn, runnerAgents
+	if card.SubagentModel == "sonnet" || card.SubagentModel == "haiku" {
+		o.SubagentModel = card.SubagentModel
 	}
-	return prompt + delegateAuto, runnerAgents
+	switch card.Delegate {
+	case "off":
+	case "on":
+		prompt, o.Agents = prompt+delegateOn, runnerAgents
+	default:
+		prompt, o.Agents = prompt+delegateAuto, runnerAgents
+	}
+	return prompt, o
 }

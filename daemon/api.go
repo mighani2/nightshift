@@ -107,16 +107,17 @@ func (a *API) listCards(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		ProjectID string       `json:"projectId"`
-		Title     string       `json:"title"`
-		Body      string       `json:"body"`
-		Provider  string       `json:"provider"`
-		Model     string       `json:"model"`
-		Effort    string       `json:"effort"`
-		Reviewer  *AgentChoice `json:"reviewer"`
-		Delegate  string       `json:"delegate"`
-		Status    string       `json:"status"`
-		RunNow    bool         `json:"runNow"`
+		ProjectID     string       `json:"projectId"`
+		Title         string       `json:"title"`
+		Body          string       `json:"body"`
+		Provider      string       `json:"provider"`
+		Model         string       `json:"model"`
+		Effort        string       `json:"effort"`
+		Reviewer      *AgentChoice `json:"reviewer"`
+		Delegate      string       `json:"delegate"`
+		SubagentModel string       `json:"subagentModel"`
+		Status        string       `json:"status"`
+		RunNow        bool         `json:"runNow"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -140,10 +141,14 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 		httpError(w, 400, "delegate must be off, on or auto")
 		return
 	}
+	if !validSubagentModel(in.SubagentModel) {
+		httpError(w, 400, "subagentModel must be inherit, sonnet or haiku")
+		return
+	}
 	// Every card stores its own builder and reviewer; missing ones come from the last card.
 	st := a.store.Settings()
 	card := Card{ProjectID: in.ProjectID, Title: strings.TrimSpace(in.Title), Body: in.Body,
-		Provider: in.Provider, Model: in.Model, Effort: in.Effort, Status: in.Status, RunNow: in.RunNow, Delegate: in.Delegate}
+		Provider: in.Provider, Model: in.Model, Effort: in.Effort, Status: in.Status, RunNow: in.RunNow, Delegate: in.Delegate, SubagentModel: in.SubagentModel}
 	builder := resolveChoice(card, st)
 	card.Provider, card.Model, card.Effort = builder.Provider, builder.Model, builder.Effort
 	if in.Reviewer != nil {
@@ -157,6 +162,7 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 	}
 	st.Defaults = builder
 	st.Delegate = card.Delegate
+	st.SubagentModel = card.SubagentModel
 	if card.Reviewer.Provider != "" {
 		st.Reviewer.AgentChoice = *card.Reviewer
 	}
@@ -175,15 +181,16 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) patchCard(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Title     *string      `json:"title"`
-		Body      *string      `json:"body"`
-		ProjectID *string      `json:"projectId"`
-		Provider  *string      `json:"provider"`
-		Model     *string      `json:"model"`
-		Effort    *string      `json:"effort"`
-		Reviewer  *AgentChoice `json:"reviewer"`
-		Delegate  *string      `json:"delegate"`
-		RunNow    *bool        `json:"runNow"`
+		Title         *string      `json:"title"`
+		Body          *string      `json:"body"`
+		ProjectID     *string      `json:"projectId"`
+		Provider      *string      `json:"provider"`
+		Model         *string      `json:"model"`
+		Effort        *string      `json:"effort"`
+		Reviewer      *AgentChoice `json:"reviewer"`
+		Delegate      *string      `json:"delegate"`
+		SubagentModel *string      `json:"subagentModel"`
+		RunNow        *bool        `json:"runNow"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -194,6 +201,10 @@ func (a *API) patchCard(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Delegate != nil && !validDelegate(*in.Delegate) {
 		httpError(w, 400, "delegate must be off, on or auto")
+		return
+	}
+	if in.SubagentModel != nil && !validSubagentModel(*in.SubagentModel) {
+		httpError(w, 400, "subagentModel must be inherit, sonnet or haiku")
 		return
 	}
 	if in.ProjectID != nil {
@@ -216,6 +227,7 @@ func (a *API) patchCard(w http.ResponseWriter, r *http.Request) {
 			c.Reviewer = in.Reviewer
 		}
 		set(&c.Delegate, in.Delegate)
+		set(&c.SubagentModel, in.SubagentModel)
 		if in.RunNow != nil {
 			c.RunNow = *in.RunNow
 		}

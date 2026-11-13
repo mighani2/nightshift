@@ -1,4 +1,5 @@
-import type { Delegate, ProviderInfo } from "@/lib/api";
+import type { Delegate, ProviderInfo, SubagentModel } from "@/lib/api";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AgentSelects, type AgentValue } from "./AgentSelects";
 
@@ -6,9 +7,11 @@ interface Props {
   agent: AgentValue;
   reviewer: AgentValue;
   delegate: Delegate;
+  subagentModel: SubagentModel;
   onAgent: (v: AgentValue) => void;
   onReviewer: (v: AgentValue) => void;
   onDelegate: (v: Delegate) => void;
+  onSubagentModel: (v: SubagentModel) => void;
   providers: ProviderInfo[];
 }
 
@@ -18,8 +21,8 @@ const DELEGATE_HINT: Record<Delegate, string> = {
   off: "The model does everything itself",
 };
 
-/** A card's builder and reviewer, each with provider, model and effort, plus the Haiku helper. */
-export function AgentPicker({ agent, reviewer, delegate, onAgent, onReviewer, onDelegate, providers }: Props) {
+/** A card's builder and reviewer, each with provider, model and effort, plus the Claude subagent options. */
+export function AgentPicker({ agent, reviewer, delegate, subagentModel, onAgent, onReviewer, onDelegate, onSubagentModel, providers }: Props) {
   const claude = agent.provider === "claude" || reviewer.provider === "claude";
   return (
     <div className="flex flex-col gap-4">
@@ -33,6 +36,24 @@ export function AgentPicker({ agent, reviewer, delegate, onAgent, onReviewer, on
         </span>
         <AgentSelects value={reviewer} onChange={onReviewer} providers={providers} noneLabel="No review" />
       </div>
+      {claude && (
+        <div className="flex items-center justify-between gap-3">
+          <span>
+            <span className="block text-sm font-medium">Subagents</span>
+            <span className="block text-xs text-muted-foreground">Helpers the model starts itself, e.g. to explore code in parallel</span>
+          </span>
+          <Select value={subagentModel} onValueChange={(v) => onSubagentModel(v as SubagentModel)}>
+            <SelectTrigger size="sm" className="w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              <SelectItem value="inherit">Same as model</SelectItem>
+              <SelectItem value="sonnet">Sonnet</SelectItem>
+              <SelectItem value="haiku">Haiku</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      )}
       {claude && (
         <div className="flex items-center justify-between gap-3">
           <span>

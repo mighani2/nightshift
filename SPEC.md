@@ -91,6 +91,10 @@ for docker, installs, builds, test runs, servers and long logs that replies with
 `auto` (default, also `""`) adds a prompt section saying to use it when output is long or a step is slow;
 `on` tells the model to always hand those steps over; `off` adds nothing. Codex and Grok ignore it.
 
+Subagent model: `sonnet` or `haiku` sets `CLAUDE_CODE_SUBAGENT_MODEL` for Claude steps, so subagents the
+model starts itself (general-purpose, Explore, …) run on that model instead of inheriting the card's.
+The runner keeps its explicit Haiku. `inherit` / `""` sets nothing.
+
 Usage: Claude from `https://api.anthropic.com/api/oauth/usage` (token from the Keychain item
 `Claude Code-credentials`), Codex from the newest `rate_limits` in `~/.codex/sessions/**/*.jsonl`,
 Grok from `https://cli-chat-proxy.grok.com/v1/billing?format=credits` (token from the grok CLI login in
@@ -126,6 +130,7 @@ interface Card {
   effort: string;              // "" = default
   reviewer: AgentPick | null;  // provider "" = no review; null on old cards = settings reviewer
   delegate: "off" | "on" | "auto" | "";  // Haiku "runner" subagent for Claude steps; "" = auto
+  subagentModel: "inherit" | "sonnet" | "haiku" | "";  // model of subagents Claude starts itself; "" = inherit
   runNow: boolean;
   position: number;            // sort order inside a column, ascending
   question: string;            // set when the agent asks something (status needs_you)
@@ -187,6 +192,7 @@ interface Settings {
   defaults: AgentChoice;                         // last card's builder (prefills the new-card form)
   reviewer: AgentChoice & { enabled: boolean };  // last card's reviewer
   delegate: "off" | "on" | "auto" | "";          // last card's delegate mode
+  subagentModel: "inherit" | "sonnet" | "haiku" | "";  // last card's subagent model (form default: sonnet)
   quietHours: { start: string; end: string };    // "23:00", "07:00" local time
   maxReview: number;                             // default 3
   maxParallel: number;                           // default 1
@@ -204,8 +210,8 @@ interface Settings {
 |--------|--------------------------------|----------------------------------------|-----------------|
 | GET    | `/api/health`                  |                                        | `{ok:true}` (no token needed) |
 | GET    | `/api/cards`                   |                                        | `Card[]`        |
-| POST   | `/api/cards`                   | `{projectId,title,body,provider?,model?,effort?,reviewer?,delegate?,status?,runNow?}` | `Card` |
-| PATCH  | `/api/cards/{id}`              | any of `title,body,projectId,provider,model,effort,reviewer,delegate,runNow` | `Card` |
+| POST   | `/api/cards`                   | `{projectId,title,body,provider?,model?,effort?,reviewer?,delegate?,subagentModel?,status?,runNow?}` | `Card` |
+| PATCH  | `/api/cards/{id}`              | any of `title,body,projectId,provider,model,effort,reviewer,delegate,subagentModel,runNow` | `Card` |
 | DELETE | `/api/cards/{id}`              |                                        | `{ok:true}`     |
 | POST   | `/api/cards/{id}/move`         | `{status,position}` (user may move between inbox/queue only, and to/from done) | `Card` |
 | POST   | `/api/cards/{id}/answer`       | `{text}` → note, back to `queue`       | `Card`          |

@@ -4,6 +4,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 export type Status = "inbox" | "queue" | "running" | "needs_you" | "review" | "done";
 export type ProviderId = "claude" | "codex" | "grok";
 export type Delegate = "off" | "on" | "auto";
+export type SubagentModel = "inherit" | "sonnet" | "haiku";
 
 export interface Note {
   at: string;
@@ -24,6 +25,8 @@ export interface Card {
   reviewer?: AgentPick | null;
   /** Claude steps only: a cheap Haiku "runner" for docker, builds, tests and logs. "" = auto. */
   delegate: Delegate | "";
+  /** Model of subagents a Claude step starts itself; "" = inherit (old cards). */
+  subagentModel: SubagentModel | "";
   runNow: boolean;
   position: number;
   question: string;
@@ -117,6 +120,7 @@ export interface Settings {
   defaults: AgentChoice;
   reviewer: AgentChoice & { enabled: boolean };
   delegate: Delegate | "";
+  subagentModel: SubagentModel | "";
   quietHours: { start: string; end: string };
   maxReview: number;
   maxParallel: number;
@@ -136,10 +140,11 @@ export interface NewCard {
   effort?: string;
   reviewer?: AgentPick;
   delegate?: Delegate;
+  subagentModel?: SubagentModel;
   status?: Status;
 }
 
-export type CardPatch = Partial<Pick<Card, "title" | "body" | "projectId" | "provider" | "model" | "effort" | "reviewer" | "delegate" | "runNow">>;
+export type CardPatch = Partial<Pick<Card, "title" | "body" | "projectId" | "provider" | "model" | "effort" | "reviewer" | "delegate" | "subagentModel" | "runNow">>;
 export type ProjectPatch = { name?: string; baseBranch?: string; profile?: Profile | null };
 
 const LOCAL_URL = "http://127.0.0.1:47777";

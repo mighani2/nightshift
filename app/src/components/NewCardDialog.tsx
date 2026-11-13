@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Inbox, ListPlus, Zap } from "lucide-react";
-import { api, type Delegate, type Status } from "@/lib/api";
+import { api, type Delegate, type Status, type SubagentModel } from "@/lib/api";
 import { projectHue } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,7 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
   const [agent, setAgent] = useState<AgentValue>({ provider: "", model: "", effort: "" });
   const [reviewer, setReviewer] = useState<AgentValue>({ provider: "", model: "", effort: "" });
   const [delegate, setDelegate] = useState<Delegate>("auto");
+  const [subagentModel, setSubagentModel] = useState<SubagentModel>("sonnet");
   const [runNow, setRunNow] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -43,6 +44,7 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
     setAgent(lastAgent?.provider ? lastAgent : firstChoice(providers, providers[0]?.id ?? ""));
     setReviewer(settings?.reviewer.enabled ? settings.reviewer : { provider: "", model: "", effort: "" });
     setDelegate(settings?.delegate || "auto");
+    setSubagentModel(settings?.subagentModel || "sonnet");
     setRunNow(false);
   }, [open]);
 
@@ -53,7 +55,7 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
     setBusy(true);
     localStorage.setItem(LAST_PROJECT, projectId);
     const created = await run(() =>
-      api.createCard({ projectId, title: title.trim(), body, provider: agent.provider, model: agent.model, effort: agent.effort, reviewer, delegate, status }),
+      api.createCard({ projectId, title: title.trim(), body, provider: agent.provider, model: agent.model, effort: agent.effort, reviewer, delegate, subagentModel, status }),
     );
     // runNow isn't part of the create body, so set it right after.
     const card = created && runNow ? ((await run(() => api.updateCard(created.id, { runNow: true }))) ?? created) : created;
@@ -133,9 +135,11 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
               agent={agent}
               reviewer={reviewer}
               delegate={delegate}
+              subagentModel={subagentModel}
               onAgent={setAgent}
               onReviewer={setReviewer}
               onDelegate={setDelegate}
+              onSubagentModel={setSubagentModel}
               providers={providers}
             />
             <label className="flex cursor-pointer items-center justify-between rounded-xl border border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2.5">
