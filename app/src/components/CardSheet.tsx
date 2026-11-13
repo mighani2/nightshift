@@ -8,9 +8,11 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
+  Copy,
   ExternalLink,
   GitBranch,
   Loader2,
+  ListPlus,
   MessageCircleQuestion,
   RotateCcw,
   Send,
@@ -20,7 +22,7 @@ import {
   XCircle,
   Zap,
 } from "lucide-react";
-import { api, fileUrl, getRemote, type Card, type Run } from "@/lib/api";
+import { api, fileUrl, getRemote, type Card, type NextStep, type Run } from "@/lib/api";
 import { duration, modelName, projectHue, providerName, relativeTime, STATUS_LABEL } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -260,6 +262,7 @@ function ActionArea({ card }: { card: Card }) {
           </div>
         )}
         <Screenshots before={card.before} after={card.after} />
+        <NextSteps card={card} />
 
         <div className="flex flex-wrap gap-2">
           {isWeb && local && (
@@ -336,9 +339,12 @@ function ActionArea({ card }: { card: Card }) {
 
   if (card.status === "done" && card.summary) {
     return (
-      <Panel tone="emerald" icon={<CheckCircle2 className="size-4" />} title="Shipped">
-        <p className="selectable text-[14px] leading-relaxed whitespace-pre-wrap text-foreground/90">{card.summary}</p>
-      </Panel>
+      <div className="flex flex-col gap-4">
+        <Panel tone="emerald" icon={<CheckCircle2 className="size-4" />} title="Shipped">
+          <p className="selectable text-[14px] leading-relaxed whitespace-pre-wrap text-foreground/90">{card.summary}</p>
+        </Panel>
+        <NextSteps card={card} />
+      </div>
     );
   }
 
@@ -351,6 +357,61 @@ function ActionArea({ card }: { card: Card }) {
   }
 
   return null;
+}
+
+/** Follow-up prompts from a plan or review card: copy one into a work session or make it a card. */
+function NextSteps({ card }: { card: Card }) {
+  const { putCard, run } = useStore();
+  const [copied, setCopied] = useState(-1);
+  const [making, setMaking] = useState(-1);
+  const steps = card.nextSteps ?? [];
+  if (steps.length === 0) return null;
+
+  const copy = async (i: number, step: NextStep) => {
+    const ok = await run(() => navigator.clipboard.writeText(step.prompt).then(() => true));
+    if (!ok) return;
+    setCopied(i);
+    setTimeout(() => setCopied((c) => (c === i ? -1 : c)), 1500);
+  };
+
+  const makeCard = async (i: number, step: NextStep) => {
+    setMaking(i);
+    const created = await run(
+      () => api.createCard({ projectId: card.projectId, title: step.title, body: step.prompt, status: "inbox" }),
+      "Card added to Inbox",
+    );
+    setMaking(-1);
+    if (created) putCard(created);
+  };
+
+  return (
+    <div className="rounded-xl border border-foreground/[0.06] bg-foreground/[0.02] p-4">
+      <h4 className="mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Next steps</h4>
+      <p className="mb-3 text-xs text-muted-foreground">Paste into a work session in order, or make a step a card.</p>
+      <ol className="flex flex-col gap-3">
+        {steps.map((step, i) => (
+          <li key={i} className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium">
+                {i + 1}. {step.title}
+              </span>
+              <span className="flex shrink-0 gap-1.5">
+                <Button size="sm" variant="outline" className="gap-1.5" onClick={() => copy(i, step)}>
+                  {copied === i ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} {copied === i ? "Copied" : "Copy"}
+                </Button>
+                <Button size="sm" variant="outline" className="gap-1.5" disabled={making === i} onClick={() => makeCard(i, step)}>
+                  {making === i ? <Loader2 className="size-3.5 animate-spin" /> : <ListPlus className="size-3.5" />} Make card
+                </Button>
+              </span>
+            </div>
+            <pre className="selectable max-h-48 overflow-auto rounded-lg bg-foreground/[0.04] p-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap text-foreground/85">
+              {step.prompt}
+            </pre>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
 }
 
 function Panel({ tone, icon, title, children }: { tone: "red" | "amber" | "emerald"; icon: React.ReactNode; title: string; children: React.ReactNode }) {

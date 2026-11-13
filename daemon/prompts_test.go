@@ -50,3 +50,12 @@ func TestSubagentModel(t *testing.T) {
 		t.Error("codex must not get a subagent model")
 	}
 }
+
+func TestBuildPromptAsksForNextSteps(t *testing.T) {
+	for _, p := range []Project{{}, {Profile: &Profile{Kind: "web"}}} {
+		out := buildPrompt(Card{Title: "t"}, p, "/wt", "")
+		if !strings.Contains(out, `"nextSteps": [`) || !strings.Contains(out, "## nextSteps") {
+			t.Errorf("profile=%v: prompt lacks nextSteps", p.Profile != nil)
+		}
+	}
+}

@@ -12,6 +12,11 @@ export interface Note {
   text: string;
 }
 
+export interface NextStep {
+  title: string;
+  prompt: string;
+}
+
 export interface Card {
   id: string;
   projectId: string;
@@ -39,6 +44,8 @@ export interface Card {
   appPath: string;
   branch: string;
   notes: Note[];
+  /** Ready-to-paste prompts for follow-up sessions when the result is a plan or review. */
+  nextSteps?: NextStep[] | null;
   createdAt: string;
   updatedAt: string;
 }

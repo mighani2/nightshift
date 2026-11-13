@@ -47,7 +47,9 @@ Pipeline for one card (daemon/runner.go):
 2. **Onboard** (only if the project has no profile): the build agent also fills in a profile.
 3. **Build**: run the card's provider CLI headless in the worktree. The agent commits its work and
    writes `.nightshift-result.json` (git-excluded) with `status` (`done` | `question`), `question`,
-   `summary`, `visible`, `howToTest`, optional `profile`.
+   `summary`, `visible`, `howToTest`, optional `profile`, optional `nextSteps` (`[{title, prompt}]`: ready-to-paste
+   prompts for follow-up sessions when the result is a plan or review; the card sheet offers Copy and
+   Make card for each).
 4. **Check**: run `profile.check`. On failure, one more build attempt with the error output.
 5. **Code review**: the reviewer (Settings, default Codex) reviews `base...branch`, fixes and commits. Check again.
 6. **Evidence**: `visible` + web → start `profile.start` for main and for the worktree, take screenshots
@@ -143,6 +145,7 @@ interface Card {
   appPath: string;             // native builds: path of the built .app
   branch: string;
   notes: Note[];               // conversation: send-back feedback, answers, agent questions
+  nextSteps: { title: string; prompt: string }[] | null;  // follow-up prompts from a plan/review card
   createdAt: string;
   updatedAt: string;
 }

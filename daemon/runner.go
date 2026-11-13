@@ -31,13 +31,14 @@ var errBusy = errors.New("card is already being worked on")
 
 // agentResult is what the build agent writes to .nightshift-result.json.
 type agentResult struct {
-	Status    string   `json:"status"` // "done" | "question"
-	Question  string   `json:"question"`
-	Summary   string   `json:"summary"`
-	Visible   bool     `json:"visible"`
-	HowToTest string   `json:"howToTest"`
-	Screens   []Screen `json:"screens"`
-	Profile   *Profile `json:"profile"`
+	Status    string     `json:"status"` // "done" | "question"
+	Question  string     `json:"question"`
+	Summary   string     `json:"summary"`
+	Visible   bool       `json:"visible"`
+	HowToTest string     `json:"howToTest"`
+	Screens   []Screen   `json:"screens"`
+	NextSteps []NextStep `json:"nextSteps"`
+	Profile   *Profile   `json:"profile"`
 }
 
 // Screen is a page to capture for review. Script runs in the page first, e.g. clicks that make
@@ -200,6 +201,7 @@ func (r *Runner) process(cardID string) {
 		r.removeWorktree(project, cardID, card.Branch)
 		r.store.UpdateCard(cardID, func(c *Card) error {
 			c.Status, c.Summary, c.HowToTest, c.Visible = StatusDone, res.Summary, res.HowToTest, false
+			c.NextSteps = res.NextSteps
 			c.Notes = append(c.Notes, Note{At: now(), From: "agent", Text: "Finished without code changes."})
 			return nil
 		})
@@ -214,6 +216,7 @@ func (r *Runner) process(cardID string) {
 		before, after, appPath, evErr := r.evidence(card, project, wt, res.Screens)
 		r.store.UpdateCard(cardID, func(c *Card) error {
 			c.Status, c.Summary, c.HowToTest, c.Visible = StatusReview, res.Summary, res.HowToTest, true
+			c.NextSteps = res.NextSteps
 			c.Before, c.After, c.AppPath = before, after, appPath
 			if evErr != nil {
 				c.Notes = append(c.Notes, Note{At: now(), From: "agent", Text: "Couldn't capture everything for review: " + evErr.Error()})
@@ -225,6 +228,7 @@ func (r *Runner) process(cardID string) {
 
 	r.store.UpdateCard(cardID, func(c *Card) error {
 		c.Summary, c.HowToTest, c.Visible = res.Summary, res.HowToTest, false
+		c.NextSteps = res.NextSteps
 		return nil
 	})
 	r.ship(cardID)

@@ -31,6 +31,12 @@ type Note struct {
 	Text string `json:"text"`
 }
 
+// NextStep is one follow-up session: a short title and a prompt that stands on its own.
+type NextStep struct {
+	Title  string `json:"title"`
+	Prompt string `json:"prompt"`
+}
+
 type Card struct {
 	ID        string `json:"id"`
 	ProjectID string `json:"projectId"`
@@ -62,8 +68,11 @@ type Card struct {
 	AppPath       string   `json:"appPath"`
 	Branch        string   `json:"branch"`
 	Notes         []Note   `json:"notes"`
-	CreatedAt     string   `json:"createdAt"`
-	UpdatedAt     string   `json:"updatedAt"`
+	// NextSteps are ready-to-paste prompts for follow-up work sessions, when the result is a plan
+	// or review someone else implements. Empty for ordinary cards.
+	NextSteps []NextStep `json:"nextSteps"`
+	CreatedAt string     `json:"createdAt"`
+	UpdatedAt string     `json:"updatedAt"`
 }
 
 type Run struct {

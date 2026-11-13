@@ -56,7 +56,8 @@ Write the file ` + resultFile + ` in the repository root (it is git-ignored) wit
   "summary": "2-3 sentences in plain language for a non-developer: what changed",
   "visible": true if a user can see the change in the app's UI, otherwise false,
   "howToTest": "what to click or try to see the change",
-  "screens": [{"path": "/relative/url", "script": "optional JavaScript run in the page before the screenshot, e.g. clicks or typing that make the change visible"}] (web apps only, at most 3; the browser starts with empty storage)`)
+  "screens": [{"path": "/relative/url", "script": "optional JavaScript run in the page before the screenshot, e.g. clicks or typing that make the change visible"}] (web apps only, at most 3; the browser starts with empty storage),
+  "nextSteps": [{"title": "short name of the step", "prompt": "the full prompt"}] (see below; usually empty)`)
 
 	if project.Profile == nil {
 		b.WriteString(`,
@@ -78,6 +79,20 @@ for anything that doesn't exist. Only fill in "deploy" if the repository clearly
 	} else {
 		b.WriteString("\n}")
 	}
+	b.WriteString(`
+
+## nextSteps
+
+Fill "nextSteps" only when your result is a plan, review, audit or analysis that someone else will
+act on in later sessions. Leave it empty for ordinary changes. Write the prompts the owner pastes
+into a fresh coding session, in the order they should run, one session each:
+- Each prompt stands on its own: the file to read with its path and section, the project's rules
+  that apply (checks, commits, handoff), what to do and where to stop.
+- If the owner must decide something first, that is the first step: a prompt that walks them through
+  the open decisions one question at a time, with your recommendation first, records the answers
+  in the plan and implements nothing.
+- Keep the list to the steps worth a session of their own; name the rest in the plan.
+`)
 	b.WriteString("\n")
 	return b.String()
 }
