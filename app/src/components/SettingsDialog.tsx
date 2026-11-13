@@ -43,7 +43,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
         </DialogHeader>
 
         <div className="thin-scroll -mx-6 flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-2">
-          <Section icon={<Clock className="size-4" />} title="Quiet hours" hint="Queued cards start inside this window when quota is left.">
+          <Section icon={<Clock className="size-4" />} title="Quiet hours" hint="Queued cards start inside this window when quota is left. 24-hour clock: midnight is 00:00, 12:00 is noon.">
             <div className="grid grid-cols-3 gap-3">
               <Field label="From">
                 <Input

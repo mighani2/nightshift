@@ -611,7 +611,11 @@ func (r *Runner) runAgent(cardID, step string, choice AgentChoice, dir, prompt s
 		return err
 	}
 	cmd := agentCommand(choice, dir, prompt)
-	out, err := runLogged(cmd, r.logPath(run.ID), agentTimeout)
+	var format func(io.Writer) io.Writer
+	if cmd.Args[0] == "claude" {
+		format = newClaudeLog
+	}
+	out, err := runLogged(cmd, r.logPath(run.ID), agentTimeout, format)
 	r.store.FinishRun(run, err == nil)
 	if err != nil {
 		return fmt.Errorf("%s (%s) failed: %v\n\n%s", choice.Provider, step, err, tail(out, 1500))
@@ -677,7 +681,8 @@ func excludeResultFile(repo string) error {
 }
 
 // runLogged runs cmd in its own process group, appends its output to logPath and returns it.
-func runLogged(cmd *exec.Cmd, logPath string, timeout time.Duration) (string, error) {
+// format, if set, rewrites stdout before it is logged (stderr is logged as is).
+func runLogged(cmd *exec.Cmd, logPath string, timeout time.Duration, format func(io.Writer) io.Writer) (string, error) {
 	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return "", err
@@ -685,8 +690,11 @@ func runLogged(cmd *exec.Cmd, logPath string, timeout time.Duration) (string, er
 	defer f.Close()
 	fmt.Fprintf(f, "\n$ %s   (in %s, %s)\n", describe(cmd), cmd.Dir, time.Now().Format(time.RFC3339))
 	var buf strings.Builder
-	w := io.MultiWriter(f, &limitWriter{b: &buf, max: 200_000})
+	w := &lockedWriter{w: io.MultiWriter(f, &limitWriter{b: &buf, max: 200_000})}
 	cmd.Stdout, cmd.Stderr = w, w
+	if format != nil {
+		cmd.Stdout = format(w)
+	}
 	cmd.Stdin = nil
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
@@ -702,6 +710,9 @@ func runLogged(cmd *exec.Cmd, logPath string, timeout time.Duration) (string, er
 		err = fmt.Errorf("timed out after %s", timeout)
 		<-done
 	}
+	if fl, ok := cmd.Stdout.(interface{ Flush() }); ok {
+		fl.Flush()
+	}
 	if err != nil {
 		fmt.Fprintf(f, "→ %v\n", err)
 	}
@@ -712,7 +723,7 @@ func runShell(dir, script string, env []string, logPath string, timeout time.Dur
 	cmd := exec.Command("/bin/zsh", "-c", script)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
-	return runLogged(cmd, logPath, timeout)
+	return runLogged(cmd, logPath, timeout, nil)
 }
 
 func describe(cmd *exec.Cmd) string {

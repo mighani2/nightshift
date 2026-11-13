@@ -252,7 +252,8 @@ func agentCommand(choice AgentChoice, dir, prompt string) *exec.Cmd {
 		}
 	default:
 		name = "claude"
-		args = []string{"-p", prompt, "--dangerously-skip-permissions", "--output-format", "text"}
+		// stream-json (needs --verbose) lets the run log show progress, see claudeLog.
+		args = []string{"-p", prompt, "--dangerously-skip-permissions", "--output-format", "stream-json", "--verbose"}
 		if choice.Model != "" {
 			args = append(args, "--model", choice.Model)
 		}
