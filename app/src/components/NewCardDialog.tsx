@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Inbox, ListPlus, Zap } from "lucide-react";
-import { api, type Status } from "@/lib/api";
+import { api, type Delegate, type Status } from "@/lib/api";
 import { projectHue } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
@@ -27,7 +27,7 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
   const [body, setBody] = useState("");
   const [agent, setAgent] = useState<AgentValue>({ provider: "", model: "", effort: "" });
   const [reviewer, setReviewer] = useState<AgentValue>({ provider: "", model: "", effort: "" });
-  const [delegate, setDelegate] = useState(false);
+  const [delegate, setDelegate] = useState<Delegate>("auto");
   const [runNow, setRunNow] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -42,7 +42,7 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
     const lastAgent = settings?.defaults;
     setAgent(lastAgent?.provider ? lastAgent : firstChoice(providers, providers[0]?.id ?? ""));
     setReviewer(settings?.reviewer.enabled ? settings.reviewer : { provider: "", model: "", effort: "" });
-    setDelegate(settings?.delegate ?? false);
+    setDelegate(settings?.delegate || "auto");
     setRunNow(false);
   }, [open]);
 

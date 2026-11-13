@@ -1,32 +1,31 @@
-import type { ProviderInfo } from "@/lib/api";
-import { Switch } from "@/components/ui/switch";
+import type { Delegate, ProviderInfo } from "@/lib/api";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AgentSelects, type AgentValue } from "./AgentSelects";
 
 interface Props {
   agent: AgentValue;
   reviewer: AgentValue;
-  delegate: boolean;
+  delegate: Delegate;
   onAgent: (v: AgentValue) => void;
   onReviewer: (v: AgentValue) => void;
-  onDelegate: (v: boolean) => void;
+  onDelegate: (v: Delegate) => void;
   providers: ProviderInfo[];
 }
 
-/** A card's builder and reviewer, each with provider, model and effort. */
+const DELEGATE_HINT: Record<Delegate, string> = {
+  auto: "The model hands slow, noisy steps to Haiku when it pays off",
+  on: "Docker, builds, tests and logs always go to Haiku",
+  off: "The model does everything itself",
+};
+
+/** A card's builder and reviewer, each with provider, model and effort, plus the Haiku helper. */
 export function AgentPicker({ agent, reviewer, delegate, onAgent, onReviewer, onDelegate, providers }: Props) {
+  const claude = agent.provider === "claude" || reviewer.provider === "claude";
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium">Build with</span>
         <AgentSelects value={agent} onChange={onAgent} providers={providers} />
-        {agent.provider === "claude" && (
-          <label className="flex cursor-pointer items-center justify-between gap-3">
-            <span className="text-xs text-muted-foreground">
-              Hand docker, builds, tests and logs to Haiku, so the build model's limit goes to the code
-            </span>
-            <Switch checked={delegate} onCheckedChange={onDelegate} />
-          </label>
-        )}
       </div>
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium">
@@ -34,6 +33,21 @@ export function AgentPicker({ agent, reviewer, delegate, onAgent, onReviewer, on
         </span>
         <AgentSelects value={reviewer} onChange={onReviewer} providers={providers} noneLabel="No review" />
       </div>
+      {claude && (
+        <div className="flex items-center justify-between gap-3">
+          <span>
+            <span className="block text-sm font-medium">Haiku helper</span>
+            <span className="block text-xs text-muted-foreground">{DELEGATE_HINT[delegate]}</span>
+          </span>
+          <Tabs value={delegate} onValueChange={(v) => onDelegate(v as Delegate)}>
+            <TabsList>
+              <TabsTrigger value="off">Off</TabsTrigger>
+              <TabsTrigger value="auto">Auto</TabsTrigger>
+              <TabsTrigger value="on">On</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        </div>
+      )}
     </div>
   );
 }

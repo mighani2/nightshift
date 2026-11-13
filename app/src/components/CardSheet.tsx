@@ -158,7 +158,7 @@ function CardDetail({ card, onClose }: { card: Card; onClose: () => void }) {
               agent={{ provider: card.provider, model: card.model, effort: card.effort }}
               reviewer={card.reviewer ?? (settings?.reviewer.enabled ? settings.reviewer : { provider: "", model: "", effort: "" })}
               onAgent={(v) => patch(v)}
-              delegate={card.delegate ?? false}
+              delegate={card.delegate || "auto"}
               onReviewer={(reviewer) => patch({ reviewer })}
               onDelegate={(delegate) => patch({ delegate })}
               providers={providers}

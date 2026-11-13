@@ -274,11 +274,7 @@ func (r *Runner) build(card Card, project Project, wt string, choice AgentChoice
 	var res agentResult
 	_ = os.Remove(filepath.Join(wt, resultFile))
 	prompt := buildPrompt(card, project, wt, checkOutput)
-	agents := ""
-	if card.Delegate && choice.Provider == "claude" {
-		prompt += delegatePrompt
-		agents = runnerAgents
-	}
+	prompt, agents := withRunner(card, choice, prompt)
 	if err := r.runAgent(card.ID, "build", choice, wt, prompt, agents); err != nil {
 		return res, err
 	}
@@ -316,8 +312,8 @@ func (r *Runner) check(cardID string, project Project, wt string) string {
 func (r *Runner) review(card Card, project Project, wt string, choice AgentChoice) {
 	head, _ := git(wt, "rev-parse", "HEAD")
 	head = strings.TrimSpace(head)
-	prompt := reviewPrompt(card, project)
-	if err := r.runAgent(card.ID, "review", choice, wt, prompt, ""); err != nil {
+	prompt, agents := withRunner(card, choice, reviewPrompt(card, project))
+	if err := r.runAgent(card.ID, "review", choice, wt, prompt, agents); err != nil {
 		r.note(card.ID, "Code review step failed and was skipped: "+err.Error())
 		_, _ = git(wt, "reset", "--hard", head)
 		return

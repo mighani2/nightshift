@@ -101,8 +101,8 @@ Do not push, merge, deploy or switch branches.
 // runnerAgents defines the cheap subagent a Claude builder gets when a card has Delegate on.
 const runnerAgents = `{"runner":{"description":"Runs mechanical steps for you: docker and docker compose, installing dependencies, builds, test runs, starting servers, reading long logs. Returns a short summary.","prompt":"You run commands for another agent working unattended. Do exactly what you are asked: run the commands, read their output and logs. Do not edit source code unless the request says so. Reply in at most 15 lines: what you ran, whether it passed, and only the error lines that matter, quoted exactly with file:line.","model":"haiku"}}`
 
-// delegatePrompt is added to the build prompt when a card has Delegate on.
-const delegatePrompt = `
+// delegateOn and delegateAuto are added to a Claude step's prompt when the runner is available.
+const delegateOn = `
 ## Hand mechanical work to the runner
 
 You run on an expensive model with a tight limit. Hand mechanical steps to the "runner" subagent
@@ -111,3 +111,26 @@ test runs, starting servers, and reading long logs. Tell it exactly what to run 
 Do the thinking yourself: reading and writing code, design, deciding what to fix.
 Run a single short command yourself when you need its full output.
 `
+
+const delegateAuto = `
+## A cheap helper for mechanical work
+
+A "runner" subagent (Agent tool, subagent_type "runner") runs on a cheap model. Use it when a step's
+output is long or the step is slow, e.g. docker, installs, builds, full test runs, digging through
+logs: it reports back a short summary instead of the whole output. Do short commands yourself, and
+keep the thinking (reading and writing code, design, deciding what to fix) on your own model.
+`
+
+func validDelegate(m string) bool { return m == "" || m == "off" || m == "on" || m == "auto" }
+
+// withRunner adds the runner subagent and its prompt section to a Claude step, per the card's
+// delegate mode. Returns the prompt and the --agents JSON ("" = none).
+func withRunner(card Card, choice AgentChoice, prompt string) (string, string) {
+	if choice.Provider != "claude" || card.Delegate == "off" {
+		return prompt, ""
+	}
+	if card.Delegate == "on" {
+		return prompt + delegateOn, runnerAgents
+	}
+	return prompt + delegateAuto, runnerAgents
+}

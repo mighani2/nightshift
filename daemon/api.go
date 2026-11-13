@@ -114,7 +114,7 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 		Model     string       `json:"model"`
 		Effort    string       `json:"effort"`
 		Reviewer  *AgentChoice `json:"reviewer"`
-		Delegate  bool         `json:"delegate"`
+		Delegate  string       `json:"delegate"`
 		Status    string       `json:"status"`
 		RunNow    bool         `json:"runNow"`
 	}
@@ -134,6 +134,10 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validProvider(in.Provider) || (in.Reviewer != nil && !validProvider(in.Reviewer.Provider)) {
 		httpError(w, 400, "unknown provider")
+		return
+	}
+	if !validDelegate(in.Delegate) {
+		httpError(w, 400, "delegate must be off, on or auto")
 		return
 	}
 	// Every card stores its own builder and reviewer; missing ones come from the last card.
@@ -178,7 +182,7 @@ func (a *API) patchCard(w http.ResponseWriter, r *http.Request) {
 		Model     *string      `json:"model"`
 		Effort    *string      `json:"effort"`
 		Reviewer  *AgentChoice `json:"reviewer"`
-		Delegate  *bool        `json:"delegate"`
+		Delegate  *string      `json:"delegate"`
 		RunNow    *bool        `json:"runNow"`
 	}
 	if !readJSON(w, r, &in) {
@@ -186,6 +190,10 @@ func (a *API) patchCard(w http.ResponseWriter, r *http.Request) {
 	}
 	if (in.Provider != nil && !validProvider(*in.Provider)) || (in.Reviewer != nil && !validProvider(in.Reviewer.Provider)) {
 		httpError(w, 400, "unknown provider")
+		return
+	}
+	if in.Delegate != nil && !validDelegate(*in.Delegate) {
+		httpError(w, 400, "delegate must be off, on or auto")
 		return
 	}
 	if in.ProjectID != nil {

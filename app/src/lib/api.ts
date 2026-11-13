@@ -3,6 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 
 export type Status = "inbox" | "queue" | "running" | "needs_you" | "review" | "done";
 export type ProviderId = "claude" | "codex" | "grok";
+export type Delegate = "off" | "on" | "auto";
 
 export interface Note {
   at: string;
@@ -21,8 +22,8 @@ export interface Card {
   effort: string;
   /** Reviews and fixes the branch after the build; provider "" = no review. null on old cards. */
   reviewer?: AgentPick | null;
-  /** Claude builders only: hand docker, builds, tests and logs to a cheap Haiku subagent. */
-  delegate: boolean;
+  /** Claude steps only: a cheap Haiku "runner" for docker, builds, tests and logs. "" = auto. */
+  delegate: Delegate | "";
   runNow: boolean;
   position: number;
   question: string;
@@ -115,7 +116,7 @@ export interface AgentChoice {
 export interface Settings {
   defaults: AgentChoice;
   reviewer: AgentChoice & { enabled: boolean };
-  delegate: boolean;
+  delegate: Delegate | "";
   quietHours: { start: string; end: string };
   maxReview: number;
   maxParallel: number;
@@ -134,7 +135,7 @@ export interface NewCard {
   model?: string;
   effort?: string;
   reviewer?: AgentPick;
-  delegate?: boolean;
+  delegate?: Delegate;
   status?: Status;
 }
 

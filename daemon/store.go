@@ -44,9 +44,10 @@ type Card struct {
 	// Reviewer reviews and fixes the branch after the build. Provider "" = no review.
 	// nil only on cards made before per-card reviewers: they use the settings reviewer.
 	Reviewer *AgentChoice `json:"reviewer"`
-	// Delegate lets a Claude builder hand mechanical steps (docker, builds, tests, logs) to a
-	// cheap subagent, so the expensive model's limit goes to the thinking. Ignored for other providers.
-	Delegate  bool     `json:"delegate"`
+	// Delegate gives Claude steps (build and review) a cheap "runner" subagent for mechanical work
+	// (docker, builds, tests, logs): "off", "on" (always hand it over), "auto" (the model decides).
+	// "" = auto. Ignored for other providers.
+	Delegate  string   `json:"delegate"`
 	Position  float64  `json:"position"`
 	Question  string   `json:"question"`
 	Failure   string   `json:"failure"`
@@ -108,7 +109,7 @@ type Settings struct {
 		AgentChoice
 		Enabled bool `json:"enabled"`
 	} `json:"reviewer"`
-	Delegate   bool `json:"delegate"` // last card's delegate switch
+	Delegate   string `json:"delegate"` // last card's delegate mode
 	QuietHours struct {
 		Start string `json:"start"`
 		End   string `json:"end"`

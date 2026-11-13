@@ -86,10 +86,10 @@ Models: Claude lists the newest model of each family with its full id (`claude-f
 Codex reads `~/.codex/models_cache.json` (with each model's own effort levels); Grok reads
 `~/.grok/models_cache.json`.
 
-Delegate: when a card has `delegate` on and its builder is Claude, the build run gets
-`--agents '{"runner":{…,"model":"haiku"}}'` and a prompt section telling it to hand docker, installs,
-builds, test runs, servers and long logs to `runner`, which replies with a short summary. The thinking
-stays on the card's model. Codex, Grok and the review step ignore it.
+Delegate: Claude steps (build and review) get `--agents '{"runner":{…,"model":"haiku"}}'`, a subagent
+for docker, installs, builds, test runs, servers and long logs that replies with a short summary.
+`auto` (default, also `""`) adds a prompt section saying to use it when output is long or a step is slow;
+`on` tells the model to always hand those steps over; `off` adds nothing. Codex and Grok ignore it.
 
 Usage: Claude from `https://api.anthropic.com/api/oauth/usage` (token from the Keychain item
 `Claude Code-credentials`), Codex from the newest `rate_limits` in `~/.codex/sessions/**/*.jsonl`,
@@ -125,7 +125,7 @@ interface Card {
   model: string;               // "" = default
   effort: string;              // "" = default
   reviewer: AgentPick | null;  // provider "" = no review; null on old cards = settings reviewer
-  delegate: boolean;           // Claude builder only: mechanical steps go to a Haiku "runner" subagent
+  delegate: "off" | "on" | "auto" | "";  // Haiku "runner" subagent for Claude steps; "" = auto
   runNow: boolean;
   position: number;            // sort order inside a column, ascending
   question: string;            // set when the agent asks something (status needs_you)
@@ -186,7 +186,7 @@ interface AgentChoice { provider: ProviderId; model: string; effort: string }
 interface Settings {
   defaults: AgentChoice;                         // last card's builder (prefills the new-card form)
   reviewer: AgentChoice & { enabled: boolean };  // last card's reviewer
-  delegate: boolean;                             // last card's delegate switch
+  delegate: "off" | "on" | "auto" | "";          // last card's delegate mode
   quietHours: { start: string; end: string };    // "23:00", "07:00" local time
   maxReview: number;                             // default 3
   maxParallel: number;                           // default 1
