@@ -60,14 +60,14 @@ func (s *Scheduler) Tick() {
 	}
 }
 
-// mayStart checks every provider a card will use: the builder and, later in the run, the reviewer.
+// mayStart checks every agent a card will use: the builder and, later in the run, the reviewer.
 func (s *Scheduler) mayStart(c Card, st Settings, t time.Time) bool {
-	providers := []string{resolveChoice(c, st).Provider}
-	if rv, ok := resolveReviewer(c, st); ok && rv.Provider != providers[0] {
-		providers = append(providers, rv.Provider)
+	agents := []AgentChoice{resolveChoice(c, st)}
+	if rv, ok := resolveReviewer(c, st); ok {
+		agents = append(agents, rv)
 	}
-	for _, p := range providers {
-		if ok, _ := s.allowed(p, st, t); !ok {
+	for _, a := range agents {
+		if ok, _ := s.allowed(a.Provider, a.Model, st, t); !ok {
 			return false
 		}
 	}
@@ -81,15 +81,46 @@ const (
 	minRunway     = 60 * time.Minute // a card needs this long before its window resets
 )
 
-// allowed reports whether a provider may be used now, and why.
-func (s *Scheduler) allowed(provider string, st Settings, t time.Time) (bool, string) {
+// allowed reports whether a provider's model may be used now, and why.
+func (s *Scheduler) allowed(provider, model string, st Settings, t time.Time) (bool, string) {
 	u := s.usage.For(provider)
 	quiet := inQuietHours(st.QuietHours.Start, st.QuietHours.End, t)
 	if !u.Available {
 		// No quota data (e.g. a CLI not logged in): only use it during quiet hours.
 		return quiet, "quiet hours, no quota data"
 	}
-	return quotaAllows(provider, u.Windows, st, quiet, t)
+	return quotaAllows(provider, windowsFor(u.Windows, model), st, quiet, t)
+}
+
+// windowsFor keeps the limits that apply to a model. A model with its own weekly limit
+// ("weekly · Fable") is counted only against that one, not the general "weekly" limit.
+// Other windows (the 5-hour session) apply to every model.
+func windowsFor(windows []UsageWindow, model string) []UsageWindow {
+	m := strings.ToLower(model)
+	own := func(w UsageWindow) bool {
+		_, scope, ok := strings.Cut(w.Name, " · ")
+		return ok && m != "" && strings.Contains(m, strings.ToLower(scope))
+	}
+	hasOwn := false
+	for _, w := range windows {
+		if own(w) {
+			hasOwn = true
+		}
+	}
+	out := []UsageWindow{}
+	for _, w := range windows {
+		switch {
+		case strings.Contains(w.Name, " · "):
+			if own(w) {
+				out = append(out, w)
+			}
+		case w.Name == "weekly" && hasOwn:
+			// the model's own weekly limit replaces the general one
+		default:
+			out = append(out, w)
+		}
+	}
+	return out
 }
 
 func quotaAllows(provider string, windows []UsageWindow, st Settings, quiet bool, t time.Time) (bool, string) {
@@ -117,7 +148,8 @@ func quotaAllows(provider string, windows []UsageWindow, st Settings, quiet bool
 			}
 		}
 	}
-	// Claude's weekly limit is shared with your daytime work; keep it for that.
+	// Claude's general weekly limit is shared with your daytime work (Opus); keep it for that.
+	// Models with their own weekly limit (Fable) never see the general one here.
 	if provider == "claude" && st.WeeklyCap > 0 && weekly >= float64(st.WeeklyCap) && !burn {
 		return false, "Claude weekly limit above the night cap"
 	}

@@ -67,8 +67,10 @@ Both the builder and the reviewer provider must pass. On top of that:
   now would reset in time (for 07:00: not after 01:50). Inside an open window, a card starts only if
   that window resets in time and at least 60 min remain before the reset. Running cards are not
   killed, so a card that runs longer than that can still open a new window.
-- **Claude weekly cap**: Claude cards don't start once the shared Claude weekly limit is at
-  `weeklyCap` % or more, except inside the burn hours before its reset.
+- **Per-model limits**: a model with its own weekly limit (`weekly · Fable`) is checked only against
+  that one; the general `weekly` limit applies to the other models. The 5-hour session applies to all.
+- **Claude weekly cap**: Claude cards on the general weekly limit (Opus, Sonnet, Haiku) don't start
+  once it is at `weeklyCap` % or more, except inside the burn hours before its reset. Fable is not capped.
 New cards don't start while `review` holds `maxReview` cards.
 
 ## Provider commands

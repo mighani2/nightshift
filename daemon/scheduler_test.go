@@ -105,3 +105,32 @@ func TestQuotaAllowsWeeklyCap(t *testing.T) {
 		t.Error("burn hours before the weekly reset override the cap")
 	}
 }
+
+func TestWindowsFor(t *testing.T) {
+	ws := []UsageWindow{{Name: "session"}, {Name: "weekly", UsedPercent: 80}, {Name: "weekly · Fable", UsedPercent: 5}}
+	names := func(ws []UsageWindow) string {
+		s := ""
+		for _, w := range ws {
+			s += w.Name + ";"
+		}
+		return s
+	}
+	if got := names(windowsFor(ws, "claude-fable-5-2")); got != "session;weekly · Fable;" {
+		t.Errorf("fable: %s", got)
+	}
+	if got := names(windowsFor(ws, "fable")); got != "session;weekly · Fable;" {
+		t.Errorf("fable alias: %s", got)
+	}
+	if got := names(windowsFor(ws, "claude-opus-5-5")); got != "session;weekly;" {
+		t.Errorf("opus: %s", got)
+	}
+	// Fable at night is not stopped by the general weekly cap (80% > 70%).
+	st := defaultSettings()
+	night := time.Date(2026, 11, 13, 23, 0, 0, 0, time.Local)
+	if ok, why := quotaAllows("claude", windowsFor(ws, "claude-fable-5-2"), st, true, night); !ok {
+		t.Errorf("fable should run: %s", why)
+	}
+	if ok, _ := quotaAllows("claude", windowsFor(ws, "claude-opus-5-5"), st, true, night); ok {
+		t.Error("opus should be stopped by the weekly cap")
+	}
+}

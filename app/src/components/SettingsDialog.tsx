@@ -83,7 +83,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               <Field label="Max parallel" hint="Cards running at once.">
                 <Input type="number" min={1} value={draft.maxParallel} onChange={(e) => set({ maxParallel: num(e.target.value, 1) })} />
               </Field>
-              <Field label="Claude weekly cap (%)" hint="Claude cards stop above this, except before the weekly reset. 0 = off.">
+              <Field label="Claude weekly cap (%)" hint="Opus/Sonnet cards stop above this (shared with your day work). Fable has its own limit. 0 = off.">
                 <Input type="number" min={0} max={100} value={draft.weeklyCap} onChange={(e) => set({ weeklyCap: num(e.target.value, 0) })} />
               </Field>
             </div>
