@@ -176,6 +176,8 @@ let settings: Settings = {
   maxReview: 3,
   maxParallel: 1,
   burnHoursBeforeReset: 12,
+  workStart: "07:00",
+  weeklyCap: 70,
   paused: false,
   remoteAccess: false,
 };

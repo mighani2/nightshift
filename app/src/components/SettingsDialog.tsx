@@ -87,6 +87,14 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               <Field label="Burn before reset (h)" hint="Also run when a weekly limit resets this soon.">
                 <Input type="number" min={0} value={draft.burnHoursBeforeReset} onChange={(e) => set({ burnHoursBeforeReset: num(e.target.value, 0) })} />
               </Field>
+              <Field label="Work starts" hint="Every 5-hour window resets by then, so your day starts at 100%.">
+                <Input
+                  type="time"
+                  value={draft.workStart}
+                  onChange={(e) => set({ workStart: e.target.value })}
+                  className="[color-scheme:dark]"
+                />
+              </Field>
             </div>
           </Section>
 
@@ -97,6 +105,9 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               </Field>
               <Field label="Max parallel" hint="Cards running at once.">
                 <Input type="number" min={1} value={draft.maxParallel} onChange={(e) => set({ maxParallel: num(e.target.value, 1) })} />
+              </Field>
+              <Field label="Claude weekly cap (%)" hint="Claude cards stop above this, except before the weekly reset. 0 = off.">
+                <Input type="number" min={0} max={100} value={draft.weeklyCap} onChange={(e) => set({ weeklyCap: num(e.target.value, 0) })} />
               </Field>
             </div>
           </Section>

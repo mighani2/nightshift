@@ -59,6 +59,15 @@ Pipeline for one card (daemon/runner.go):
 Scheduler (daemon/scheduler.go), every 60 s, at most `maxParallel` cards running:
 a `queue` card may start if `runNow`, OR (inside quiet hours AND its provider has quota left),
 OR (its provider's weekly limit resets within `burnHoursBeforeReset` hours AND quota is left).
+Both the builder and the reviewer provider must pass. On top of that:
+
+- **5-hour window rule** (keeps your limit at 100 % at `workStart`): every 5-hour window Nightshift
+  uses must reset by `workStart` − 10 min. With no window open, a card starts only if a window opened
+  now would reset in time (for 07:00: not after 01:50). Inside an open window, a card starts only if
+  that window resets in time and at least 60 min remain before the reset. Running cards are not
+  killed, so a card that runs longer than that can still open a new window.
+- **Claude weekly cap**: Claude cards don't start once the shared Claude weekly limit is at
+  `weeklyCap` % or more, except inside the burn hours before its reset.
 New cards don't start while `review` holds `maxReview` cards.
 
 ## Provider commands
@@ -168,6 +177,8 @@ interface Settings {
   maxReview: number;                             // default 3
   maxParallel: number;                           // default 1
   burnHoursBeforeReset: number;                  // default 12
+  workStart: string;                             // "07:00": every 5-hour window resets by then
+  weeklyCap: number;                             // default 70 (% of Claude weekly), 0 = off
   paused: boolean;                               // stops the scheduler
   remoteAccess: boolean;                         // serve to your other Macs over Tailscale
 }

@@ -104,11 +104,17 @@ type Settings struct {
 		Start string `json:"start"`
 		End   string `json:"end"`
 	} `json:"quietHours"`
-	MaxReview            int  `json:"maxReview"`
-	MaxParallel          int  `json:"maxParallel"`
-	BurnHoursBeforeReset int  `json:"burnHoursBeforeReset"`
-	Paused               bool `json:"paused"`
-	RemoteAccess         bool `json:"remoteAccess"` // serve this daemon to the owner's other Macs over Tailscale
+	MaxReview            int `json:"maxReview"`
+	MaxParallel          int `json:"maxParallel"`
+	BurnHoursBeforeReset int `json:"burnHoursBeforeReset"`
+	// WorkStart is when you start working ("07:00"). Every 5-hour window Nightshift uses must
+	// reset before then, so you start the day with the full 5-hour limit.
+	WorkStart string `json:"workStart"`
+	// WeeklyCap stops Claude cards once the shared Claude weekly limit is this full (percent),
+	// except in the burn hours before it resets. 0 = no cap.
+	WeeklyCap    int  `json:"weeklyCap"`
+	Paused       bool `json:"paused"`
+	RemoteAccess bool `json:"remoteAccess"` // serve this daemon to the owner's other Macs over Tailscale
 }
 
 func defaultSettings() Settings {
@@ -121,6 +127,8 @@ func defaultSettings() Settings {
 	s.MaxReview = 3
 	s.MaxParallel = 1
 	s.BurnHoursBeforeReset = 12
+	s.WorkStart = "07:00"
+	s.WeeklyCap = 70
 	return s
 }
 

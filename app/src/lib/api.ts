@@ -106,6 +106,8 @@ export interface Settings {
   maxReview: number;
   maxParallel: number;
   burnHoursBeforeReset: number;
+  workStart: string;
+  weeklyCap: number;
   paused: boolean;
   remoteAccess: boolean;
 }

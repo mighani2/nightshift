@@ -51,3 +51,57 @@ func TestResolveChoice(t *testing.T) {
 		t.Errorf("card provider must not inherit another provider's model, got %+v", got)
 	}
 }
+
+func TestSessionAllows(t *testing.T) {
+	at := func(day, h, m int) time.Time { return time.Date(2026, 11, day, h, m, 0, 0, time.Local) }
+	win := func(reset time.Time) UsageWindow {
+		r := reset.UTC().Format(time.RFC3339)
+		return UsageWindow{Name: "session", ResetsAt: &r}
+	}
+	closed := UsageWindow{Name: "session"}
+	cases := []struct {
+		name string
+		w    UsageWindow
+		t    time.Time
+		want bool
+	}{
+		{"no window, 23:00 opens one until 04:00", closed, at(13, 23, 0), true},
+		{"no window, 01:50 opens one until 06:50", closed, at(14, 1, 50), true},
+		{"no window, 01:51 would reset after 06:50", closed, at(14, 1, 51), false},
+		{"no window, 04:00 would reset at 09:00", closed, at(14, 4, 0), false},
+		{"open until 04:00, 02:30 has runway", win(at(14, 4, 0)), at(14, 2, 30), true},
+		{"open until 04:00, 03:00 too close to reset", win(at(14, 4, 0)), at(14, 3, 0), false},
+		{"open until 06:50, 05:40 still fits", win(at(14, 6, 50)), at(14, 5, 40), true},
+		{"open until 06:55, resets inside the margin", win(at(14, 6, 55)), at(14, 3, 0), false},
+		{"open until 09:00 (opened after 02:00)", win(at(14, 9, 0)), at(14, 5, 0), false},
+		{"stale reset time counts as no window", win(at(13, 20, 0)), at(13, 23, 0), true},
+		{"daytime: 14:00 window resets long before tomorrow 07:00", closed, at(13, 14, 0), true},
+	}
+	for _, c := range cases {
+		if got, why := sessionAllows(c.w, "07:00", c.t); got != c.want {
+			t.Errorf("%s: got %v (%s), want %v", c.name, got, why, c.want)
+		}
+	}
+}
+
+func TestQuotaAllowsWeeklyCap(t *testing.T) {
+	st := defaultSettings()
+	night := time.Date(2026, 11, 13, 23, 0, 0, 0, time.Local)
+	far := night.Add(5 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	soon := night.Add(3 * time.Hour).UTC().Format(time.RFC3339)
+	weekly := func(pct float64, reset string) []UsageWindow {
+		return []UsageWindow{{Name: "session"}, {Name: "weekly", UsedPercent: pct, ResetsAt: &reset}}
+	}
+	if ok, _ := quotaAllows("claude", weekly(60, far), st, true, night); !ok {
+		t.Error("60% weekly should be allowed")
+	}
+	if ok, _ := quotaAllows("claude", weekly(75, far), st, true, night); ok {
+		t.Error("75% weekly should stop Claude at night")
+	}
+	if ok, _ := quotaAllows("codex", weekly(75, far), st, true, night); !ok {
+		t.Error("the cap is for Claude only")
+	}
+	if ok, _ := quotaAllows("claude", weekly(75, soon), st, true, night); !ok {
+		t.Error("burn hours before the weekly reset override the cap")
+	}
+}

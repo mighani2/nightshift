@@ -50,7 +50,7 @@ func (s *Scheduler) Tick() {
 			if st.Paused || inReview >= st.MaxReview {
 				continue
 			}
-			if ok, _ := s.allowed(resolveChoice(c, st).Provider, st, time.Now()); !ok {
+			if !s.mayStart(c, st, time.Now()) {
 				continue
 			}
 		}
@@ -60,6 +60,27 @@ func (s *Scheduler) Tick() {
 	}
 }
 
+// mayStart checks every provider a card will use: the builder and, later in the run, the reviewer.
+func (s *Scheduler) mayStart(c Card, st Settings, t time.Time) bool {
+	providers := []string{resolveChoice(c, st).Provider}
+	if st.Reviewer.Enabled && st.Reviewer.Provider != providers[0] {
+		providers = append(providers, st.Reviewer.Provider)
+	}
+	for _, p := range providers {
+		if ok, _ := s.allowed(p, st, t); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// Margins for the 5-hour window rule, see sessionAllows.
+const (
+	sessionWindow = 5 * time.Hour
+	resetMargin   = 10 * time.Minute // reset times are rounded; stay clear of them
+	minRunway     = 60 * time.Minute // a card needs this long before its window resets
+)
+
 // allowed reports whether a provider may be used now, and why.
 func (s *Scheduler) allowed(provider string, st Settings, t time.Time) (bool, string) {
 	u := s.usage.For(provider)
@@ -68,27 +89,95 @@ func (s *Scheduler) allowed(provider string, st Settings, t time.Time) (bool, st
 		// No quota data (e.g. a CLI not logged in): only use it during quiet hours.
 		return quiet, "quiet hours, no quota data"
 	}
+	return quotaAllows(provider, u.Windows, st, quiet, t)
+}
+
+func quotaAllows(provider string, windows []UsageWindow, st Settings, quiet bool, t time.Time) (bool, string) {
 	burn := false
-	for _, w := range u.Windows {
+	weekly := 0.0
+	for _, w := range windows {
 		if w.UsedPercent >= 95 {
 			return false, w.Name + " limit nearly used up"
 		}
-		if strings.HasPrefix(w.Name, "weekly") && w.ResetsAt != nil {
-			if reset, err := time.Parse(time.RFC3339, *w.ResetsAt); err == nil {
-				until := reset.Sub(t)
-				if until > 0 && until <= time.Duration(st.BurnHoursBeforeReset)*time.Hour {
-					burn = true
-				}
+		if w.Name == "weekly" {
+			weekly = w.UsedPercent
+		}
+		if reset, ok := resetTime(w, t); ok && strings.HasPrefix(w.Name, "weekly") &&
+			reset.Sub(t) <= time.Duration(st.BurnHoursBeforeReset)*time.Hour {
+			burn = true
+		}
+	}
+	if !quiet && !burn {
+		return false, "waiting for quiet hours"
+	}
+	for _, w := range windows {
+		if w.Name == "session" {
+			if ok, why := sessionAllows(w, st.WorkStart, t); !ok {
+				return false, why
 			}
 		}
 	}
-	switch {
-	case quiet:
-		return true, "quiet hours"
-	case burn:
-		return true, "weekly quota expires soon"
+	// Claude's weekly limit is shared with your daytime work; keep it for that.
+	if provider == "claude" && st.WeeklyCap > 0 && weekly >= float64(st.WeeklyCap) && !burn {
+		return false, "Claude weekly limit above the night cap"
 	}
-	return false, "waiting for quiet hours"
+	if quiet {
+		return true, "quiet hours"
+	}
+	return true, "weekly quota expires soon"
+}
+
+// sessionAllows keeps the 5-hour limit full when you start work: every 5-hour window used here
+// must reset by workStart. A card may start
+//   - with no window open: only if a window opened now resets by workStart (so not after 01:50
+//     for a 07:00 start);
+//   - inside an open window: only if that window resets by workStart and at least minRunway
+//     remains before it does. A request after the reset would open a new window.
+func sessionAllows(w UsageWindow, workStart string, t time.Time) (bool, string) {
+	work, ok := nextAt(workStart, t)
+	if !ok {
+		return true, ""
+	}
+	limit := work.Add(-resetMargin)
+	reset, open := resetTime(w, t)
+	if !open {
+		if t.Add(sessionWindow).After(limit) {
+			return false, "a new 5-hour window would not reset before work starts"
+		}
+		return true, ""
+	}
+	if reset.After(limit) {
+		return false, "5-hour window resets after work starts"
+	}
+	if t.Add(minRunway).After(reset.Add(-resetMargin)) {
+		return false, "5-hour window resets soon"
+	}
+	return true, ""
+}
+
+// resetTime returns when a window resets, if it is open (resets in the future).
+func resetTime(w UsageWindow, t time.Time) (time.Time, bool) {
+	if w.ResetsAt == nil {
+		return time.Time{}, false
+	}
+	r, err := time.Parse(time.RFC3339, *w.ResetsAt)
+	if err != nil || !r.After(t) {
+		return time.Time{}, false
+	}
+	return r, true
+}
+
+// nextAt returns the next local time hh:mm after t.
+func nextAt(hhmm string, t time.Time) (time.Time, bool) {
+	m, ok := minutesOf(hhmm)
+	if !ok {
+		return time.Time{}, false
+	}
+	at := time.Date(t.Year(), t.Month(), t.Day(), m/60, m%60, 0, 0, t.Location())
+	if !at.After(t) {
+		at = at.AddDate(0, 0, 1)
+	}
+	return at, true
 }
 
 func inQuietHours(start, end string, t time.Time) bool {
