@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -611,6 +612,43 @@ func (r *Runner) fail(cardID, msg string) {
 		c.Notes = append(c.Notes, Note{At: now(), From: "agent", Text: firstLine(msg)})
 		return nil
 	})
+	// A failed card can sit for days; drop its build caches so it doesn't hold gigabytes.
+	// The next run's install step recreates them.
+	pruneBuildCaches(r.worktreePath(cardID))
+}
+
+// buildCacheDirs are dependency and build output folders that a worktree can always regenerate.
+var buildCacheDirs = map[string]bool{
+	"node_modules": true, ".next": true, ".turbo": true, ".expo": true, ".svelte-kit": true,
+	".nuxt": true, ".parcel-cache": true, "dist": true, "build": true, "target": true,
+}
+
+// pruneBuildCaches deletes git-ignored build cache folders inside a worktree. Only folders git
+// ignores are removed, so tracked files and uncommitted work are never touched.
+func pruneBuildCaches(wt string) {
+	if _, err := os.Stat(wt); err != nil {
+		return
+	}
+	var dirs []string
+	_ = filepath.WalkDir(wt, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() || path == wt {
+			return nil
+		}
+		if d.Name() == ".git" {
+			return filepath.SkipDir
+		}
+		if buildCacheDirs[d.Name()] {
+			dirs = append(dirs, path)
+			return filepath.SkipDir
+		}
+		return nil
+	})
+	for _, dir := range dirs {
+		rel, _ := filepath.Rel(wt, dir)
+		if _, err := git(wt, "check-ignore", "-q", rel+"/"); err == nil {
+			_ = os.RemoveAll(dir)
+		}
+	}
 }
 
 // wait puts a card that stopped on a usage limit back into the queue. Its worktree stays and its
