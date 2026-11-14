@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -103,6 +104,15 @@ func (a *API) listCards(w http.ResponseWriter, r *http.Request) {
 		httpError(w, 500, err.Error())
 		return
 	}
+	if ref := r.URL.Query().Get("externalRef"); ref != "" {
+		mine := []Card{}
+		for _, c := range cards {
+			if c.ExternalRef == ref {
+				mine = append(mine, c)
+			}
+		}
+		cards = mine
+	}
 	writeJSON(w, cards)
 }
 
@@ -121,6 +131,13 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 		RunNow        bool         `json:"runNow"`
 		// KeepDefaults: don't make this card's choices the new-card form's defaults (CLI cards).
 		KeepDefaults bool `json:"keepDefaults"`
+		// Task cards, see Card.Kind.
+		Kind        string   `json:"kind"`
+		Cwd         string   `json:"cwd"`
+		AddDirs     []string `json:"addDirs"`
+		Check       string   `json:"check"`
+		ResultPath  string   `json:"resultPath"`
+		ExternalRef string   `json:"externalRef"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -129,8 +146,14 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 		httpError(w, 400, "title is required")
 		return
 	}
-	if _, err := a.store.Project(in.ProjectID); err != nil {
+	project, err := a.store.Project(in.ProjectID)
+	if err != nil {
 		httpError(w, 400, "unknown project")
+		return
+	}
+	task, err := taskFields(project, in.Kind, in.Cwd, in.AddDirs, in.Check, in.ResultPath)
+	if err != nil {
+		httpError(w, 400, err.Error())
 		return
 	}
 	if in.Status != StatusInbox && in.Status != StatusQueue {
@@ -151,7 +174,9 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 	// Every card stores its own builder and reviewer; missing ones come from the last card.
 	st := a.store.Settings()
 	card := Card{ProjectID: in.ProjectID, Title: strings.TrimSpace(in.Title), Body: in.Body,
-		Provider: in.Provider, Model: in.Model, Effort: in.Effort, Status: in.Status, RunNow: in.RunNow, Delegate: in.Delegate, SubagentModel: in.SubagentModel}
+		Provider: in.Provider, Model: in.Model, Effort: in.Effort, Status: in.Status, RunNow: in.RunNow, Delegate: in.Delegate, SubagentModel: in.SubagentModel,
+		Kind: task.Kind, Cwd: task.Cwd, AddDirs: task.AddDirs, Check: task.Check, ResultPath: task.ResultPath,
+		ExternalRef: strings.TrimSpace(in.ExternalRef)}
 	builder := resolveChoice(card, st)
 	card.Provider, card.Model, card.Effort = builder.Provider, builder.Model, builder.Effort
 	if in.Reviewer != nil {
@@ -182,6 +207,36 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, c)
+}
+
+// taskFields validates a task card's fields and normalises them: cwd relative to the project,
+// addDirs absolute. A code card ("" kind) may not set them.
+func taskFields(project Project, kind, cwd string, addDirs []string, check, resultPath string) (Card, error) {
+	var c Card
+	switch kind {
+	case "":
+		if cwd != "" || len(addDirs) > 0 || check != "" || resultPath != "" {
+			return c, errors.New("cwd, addDirs, check and resultPath need kind \"task\"")
+		}
+		return c, nil
+	case KindTask:
+	default:
+		return c, errors.New("kind must be empty or \"task\"")
+	}
+	rel, err := relInside(project.Path, cwd)
+	if err != nil {
+		return c, err
+	}
+	c.Kind, c.Cwd, c.Check = KindTask, rel, strings.TrimSpace(check)
+	c.ResultPath = expandHome(strings.TrimSpace(resultPath))
+	for _, d := range addDirs {
+		d = expandHome(strings.TrimSpace(d))
+		if !filepath.IsAbs(d) {
+			return c, fmt.Errorf("addDirs must be absolute paths: %s", d)
+		}
+		c.AddDirs = append(c.AddDirs, filepath.Clean(d))
+	}
+	return c, nil
 }
 
 func (a *API) patchCard(w http.ResponseWriter, r *http.Request) {

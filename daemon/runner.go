@@ -42,6 +42,7 @@ type agentResult struct {
 	Screens   []Screen   `json:"screens"`
 	NextSteps []NextStep `json:"nextSteps"`
 	Profile   *Profile   `json:"profile"`
+	Outputs   []string   `json:"outputs"` // task cards: files the agent wrote
 }
 
 // Screen is a page to capture for review. Script runs in the page first, e.g. clicks that make
@@ -159,6 +160,10 @@ func (r *Runner) process(cardID string) {
 	}
 	st := r.store.Settings()
 	choice := resolveChoice(card, st)
+	if card.Kind == KindTask {
+		r.processTask(card, project, choice)
+		return
+	}
 
 	wt, err := r.ensureWorktree(&card, &project)
 	if err != nil {
@@ -169,7 +174,9 @@ func (r *Runner) process(cardID string) {
 	var res agentResult
 	checkOutput := ""
 	for attempt := 1; ; attempt++ {
-		res, err = r.build(card, project, wt, choice, checkOutput)
+		var session string
+		prompt := buildPrompt(card, project, wt, checkOutput)
+		res, session, err = r.build(card, wt, choice, prompt, filepath.Join(wt, resultFile), checkOutput != "")
 		if le, ok := asLimit(err); ok {
 			r.wait(cardID, le)
 			return
@@ -186,14 +193,14 @@ func (r *Runner) process(cardID string) {
 			}
 		}
 		if res.Status == "question" && strings.TrimSpace(res.Question) != "" {
-			r.ask(cardID, res.Question)
+			r.ask(cardID, res.Question, session)
 			return
 		}
 		if err := commitLeftovers(wt, card.Title); err != nil {
 			r.fail(cardID, err.Error())
 			return
 		}
-		checkOutput = r.check(card.ID, project, wt)
+		checkOutput = r.check(card.ID, wt, profileScripts(project.Profile)...)
 		if checkOutput == "" {
 			break
 		}
@@ -242,6 +249,120 @@ func (r *Runner) process(cardID string) {
 	r.ship(cardID)
 }
 
+// processTask runs a task card: the agent works in its folder, writes the result file, the
+// optional check runs. No worktree, review, evidence or ship.
+func (r *Runner) processTask(card Card, project Project, choice AgentChoice) {
+	dir, err := taskDir(project, card.Cwd)
+	if err != nil {
+		r.fail(card.ID, err.Error())
+		return
+	}
+	for _, d := range card.AddDirs {
+		if info, err := os.Stat(d); err != nil || !info.IsDir() {
+			r.fail(card.ID, "The folder "+d+" doesn't exist.")
+			return
+		}
+	}
+	if err := excludeResultFile(project.Path); err != nil {
+		r.fail(card.ID, err.Error())
+		return
+	}
+	resultPath := taskResultPath(dir, card.ResultPath)
+
+	var res agentResult
+	checkOutput := ""
+	for attempt := 1; ; attempt++ {
+		prompt := taskPrompt(card, project, dir, resultPath, checkOutput)
+		var session string
+		res, session, err = r.build(card, dir, choice, prompt, resultPath, checkOutput != "")
+		if le, ok := asLimit(err); ok {
+			r.wait(card.ID, le)
+			return
+		}
+		if err != nil {
+			r.fail(card.ID, err.Error())
+			return
+		}
+		switch res.Status {
+		case "done":
+		case "question":
+			if strings.TrimSpace(res.Question) == "" {
+				r.fail(card.ID, "The agent asked a question but left it empty. See the build log.")
+				return
+			}
+			r.ask(card.ID, res.Question, session)
+			return
+		case "failed":
+			msg := strings.TrimSpace(res.Summary)
+			if msg == "" {
+				msg = "The agent gave up without saying why. See the build log."
+			}
+			r.fail(card.ID, msg)
+			return
+		default:
+			r.fail(card.ID, fmt.Sprintf("The result file has status %q; expected done, question or failed.", res.Status))
+			return
+		}
+		if checkOutput = r.check(card.ID, dir, card.Check); checkOutput == "" {
+			break
+		}
+		if attempt == 2 {
+			r.fail(card.ID, "The check still fails after a second attempt:\n\n"+tail(checkOutput, 3000))
+			return
+		}
+	}
+	r.store.UpdateCard(card.ID, func(c *Card) error {
+		c.Status, c.Summary, c.NextSteps = StatusDone, res.Summary, res.NextSteps
+		c.Notes = append(c.Notes, Note{At: now(), From: "agent", Text: "Finished."})
+		return nil
+	})
+}
+
+// taskDir resolves a task card's folder inside its project.
+func taskDir(project Project, cwd string) (string, error) {
+	rel, err := relInside(project.Path, cwd)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(project.Path, rel)
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return "", fmt.Errorf("The task folder %s doesn't exist.", dir)
+	}
+	return dir, nil
+}
+
+// relInside turns path (absolute, ~/…, or relative to root) into a path relative to root, and
+// refuses one outside root. "" and "." mean root itself and return "".
+func relInside(root, path string) (string, error) {
+	path = expandHome(strings.TrimSpace(path))
+	if path == "" {
+		return "", nil
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
+	}
+	rel, err := filepath.Rel(root, filepath.Clean(path))
+	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+		return "", fmt.Errorf("The folder %s is outside the project %s.", path, root)
+	}
+	if rel == "." {
+		rel = ""
+	}
+	return rel, nil
+}
+
+// taskResultPath is where a task card's agent writes its result.
+func taskResultPath(dir, resultPath string) string {
+	p := expandHome(strings.TrimSpace(resultPath))
+	switch {
+	case p == "":
+		return filepath.Join(dir, resultFile)
+	case filepath.IsAbs(p):
+		return p
+	}
+	return filepath.Join(dir, p)
+}
+
 func (r *Runner) ensureWorktree(card *Card, project *Project) (string, error) {
 	if _, err := git(project.Path, "rev-parse", "--git-dir"); err != nil {
 		return "", fmt.Errorf("%s is not a git repository", project.Path)
@@ -282,53 +403,76 @@ func (r *Runner) ensureWorktree(card *Card, project *Project) (string, error) {
 	return wt, nil
 }
 
-func (r *Runner) build(card Card, project Project, wt string, choice AgentChoice, checkOutput string) (agentResult, error) {
+// build runs the agent once and reads its result file. fresh skips resuming a stopped session (a
+// retry after failed checks gets the full prompt). It returns the session the agent ran in, so a
+// question can be answered in the same conversation ("" for Codex, which names its own).
+func (r *Runner) build(card Card, dir string, choice AgentChoice, prompt, resultPath string, fresh bool) (agentResult, string, error) {
 	var res agentResult
-	_ = os.Remove(filepath.Join(wt, resultFile))
-	prompt := buildPrompt(card, project, wt, checkOutput)
+	_ = os.Remove(resultPath)
 	prompt, opts := claudeOptions(card, choice, prompt)
-	resume := card.ResumeSession
-	if resume != "" && checkOutput == "" {
-		opts.Resume = resume
-		err := r.runAgent(card.ID, "build", choice, wt, resumePrompt, opts)
+	opts.AddDirs = card.AddDirs
+	if choice.Provider != "codex" {
+		opts.SessionID = uuid.NewString()
+	}
+	session := opts.SessionID
+	if resume := card.ResumeSession; resume != "" && !fresh {
+		ropts := opts
+		ropts.Resume, ropts.SessionID = resume, ""
+		err := r.runAgent(card.ID, "build", choice, dir, continuePrompt(card), ropts)
 		r.store.UpdateCard(card.ID, func(c *Card) error { c.ResumeSession = ""; return nil })
+		session = resume
 		if _, ok := asLimit(err); ok {
-			return res, err
+			return res, session, err
 		}
 		if err != nil {
-			// The session may be gone (e.g. the CLI cleaned it up): start over in the same worktree.
+			// The session may be gone (e.g. the CLI cleaned it up): start over in the same folder.
 			r.note(card.ID, "Couldn't continue the stopped session, starting over: "+firstLine(err.Error()))
-			opts.Resume = ""
-			if err := r.runAgent(card.ID, "build", choice, wt, prompt, opts); err != nil {
-				return res, err
+			session = opts.SessionID
+			if err := r.runAgent(card.ID, "build", choice, dir, prompt, opts); err != nil {
+				return res, session, err
 			}
 		}
-	} else if err := r.runAgent(card.ID, "build", choice, wt, prompt, opts); err != nil {
-		return res, err
+	} else if err := r.runAgent(card.ID, "build", choice, dir, prompt, opts); err != nil {
+		return res, session, err
 	}
-	b, err := os.ReadFile(filepath.Join(wt, resultFile))
+	b, err := os.ReadFile(resultPath)
 	if err != nil {
-		return res, errors.New("The agent finished without writing its result file. See the build log.")
+		return res, session, errors.New("The agent finished without writing its result file. See the build log.")
 	}
 	if err := json.Unmarshal(b, &res); err != nil {
-		return res, fmt.Errorf("The agent's result file isn't valid JSON: %v", err)
+		return res, session, fmt.Errorf("The agent's result file isn't valid JSON: %v", err)
 	}
-	return res, nil
+	return res, session, nil
 }
 
-// check runs install + check. Returns "" on success, otherwise the failing output.
-func (r *Runner) check(cardID string, project Project, wt string) string {
-	p := project.Profile
-	if p == nil || (p.Check == "" && p.Install == "") {
+// continuePrompt is what a resumed session hears: the owner's answer, or that the limit has reset.
+func continuePrompt(card Card) string {
+	if n := len(card.Notes); n > 0 && card.Notes[n-1].From == "you" {
+		return answerPrompt(card.Notes[n-1].Text)
+	}
+	return resumePrompt
+}
+
+// profileScripts are the project's install and check commands.
+func profileScripts(p *Profile) []string {
+	if p == nil {
+		return nil
+	}
+	return []string{p.Install, p.Check}
+}
+
+// check runs scripts in dir, skipping empty ones. Returns "" on success, otherwise the failing output.
+func (r *Runner) check(cardID, dir string, scripts ...string) string {
+	if strings.TrimSpace(strings.Join(scripts, "")) == "" {
 		return ""
 	}
 	run, _ := r.store.StartRun(cardID, "check", AgentChoice{})
 	logPath := r.logPath(run.ID)
-	for _, script := range []string{p.Install, p.Check} {
+	for _, script := range scripts {
 		if script == "" {
 			continue
 		}
-		if out, err := runShell(wt, script, nil, logPath, shellTimeout); err != nil {
+		if out, err := runShell(dir, script, nil, logPath, shellTimeout); err != nil {
 			r.store.FinishRun(run, false)
 			return fmt.Sprintf("$ %s\n%s\n(%v)", script, out, err)
 		}
@@ -349,7 +493,7 @@ func (r *Runner) review(card Card, project Project, wt string, choice AgentChoic
 	if err := commitLeftovers(wt, card.Title+" (review fixes)"); err != nil {
 		r.note(card.ID, "Couldn't commit review fixes: "+err.Error())
 	}
-	if out := r.check(card.ID, project, wt); out != "" {
+	if out := r.check(card.ID, wt, profileScripts(project.Profile)...); out != "" {
 		_, _ = git(wt, "reset", "--hard", head)
 		r.note(card.ID, "The reviewer's fixes broke the checks, so they were discarded.")
 	}
@@ -663,9 +807,10 @@ func (r *Runner) wait(cardID string, le *limitError) {
 	})
 }
 
-func (r *Runner) ask(cardID, question string) {
+// ask waits for the owner's answer. session is kept so the answer continues the same conversation.
+func (r *Runner) ask(cardID, question, session string) {
 	r.store.UpdateCard(cardID, func(c *Card) error {
-		c.Status, c.Question = StatusNeedsYou, question
+		c.Status, c.Question, c.ResumeSession = StatusNeedsYou, question, session
 		c.Notes = append(c.Notes, Note{At: now(), From: "agent", Text: question})
 		return nil
 	})
@@ -688,7 +833,7 @@ func (r *Runner) runAgent(cardID, step string, choice AgentChoice, dir, prompt s
 	if err != nil {
 		return err
 	}
-	if opts.Resume == "" && choice.Provider != "codex" {
+	if opts.Resume == "" && opts.SessionID == "" && choice.Provider != "codex" {
 		opts.SessionID = uuid.NewString()
 	}
 	cmd := agentCommand(choice, dir, prompt, opts)

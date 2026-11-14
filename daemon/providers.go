@@ -241,6 +241,8 @@ func agentCommand(choice AgentChoice, dir, prompt string, opts claudeOpts) *exec
 		args = append(args, "--dangerously-bypass-approvals-and-sandbox")
 		if opts.Resume == "" {
 			args = append(args, "-C", dir)
+			// resume has no --add-dir; the sandbox is bypassed anyway, so it only names the folders.
+			args = append(args, addDirArgs(opts.AddDirs)...)
 		}
 		if choice.Model != "" {
 			args = append(args, "-m", choice.Model)
@@ -255,6 +257,7 @@ func agentCommand(choice AgentChoice, dir, prompt string, opts claudeOpts) *exec
 	case "grok":
 		name = "grok"
 		args = []string{"-p", prompt, "--always-approve", "--cwd", dir}
+		args = append(args, addDirArgs(opts.AddDirs)...)
 		if choice.Model != "" {
 			args = append(args, "-m", choice.Model)
 		}
@@ -266,6 +269,7 @@ func agentCommand(choice AgentChoice, dir, prompt string, opts claudeOpts) *exec
 		name = "claude"
 		// stream-json (needs --verbose) lets the run log show progress, see claudeLog.
 		args = []string{"-p", prompt, "--dangerously-skip-permissions", "--output-format", "stream-json", "--verbose"}
+		args = append(args, addDirArgs(opts.AddDirs)...)
 		if choice.Model != "" {
 			args = append(args, "--model", choice.Model)
 		}
@@ -285,6 +289,15 @@ func agentCommand(choice AgentChoice, dir, prompt string, opts claudeOpts) *exec
 	return cmd
 }
 
+// addDirArgs repeats --add-dir per folder; all three CLIs accept it that way.
+func addDirArgs(dirs []string) []string {
+	var args []string
+	for _, d := range dirs {
+		args = append(args, "--add-dir", d)
+	}
+	return args
+}
+
 // sessionArgs resumes opts.Resume, or names the new session opts.SessionID.
 func sessionArgs(opts claudeOpts, resumeFlag, idFlag string) []string {
 	switch {
@@ -301,6 +314,9 @@ var codexSession = regexp.MustCompile(`(?m)^session id: ([0-9a-fA-F-]{36})`)
 
 // resolveReviewer returns the card's reviewer and whether there is one.
 func resolveReviewer(c Card, st Settings) (AgentChoice, bool) {
+	if c.Kind == KindTask {
+		return AgentChoice{}, false // tasks have no code to review
+	}
 	if c.Reviewer != nil {
 		return *c.Reviewer, c.Reviewer.Provider != ""
 	}

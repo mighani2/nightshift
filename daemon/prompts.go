@@ -20,18 +20,7 @@ Working directory: %s (a git worktree on branch %s, based on %s)
 	}
 
 	fmt.Fprintf(&b, "\n## Task\n\n%s\n\n%s\n", card.Title, strings.TrimSpace(card.Body))
-
-	if len(card.Notes) > 0 {
-		b.WriteString("\n## Conversation so far (oldest first)\n\n")
-		for _, n := range card.Notes {
-			who := "Owner"
-			if n.From == "agent" {
-				who = "Agent"
-			}
-			fmt.Fprintf(&b, "- %s: %s\n", who, n.Text)
-		}
-		b.WriteString("\nThe owner's latest messages take priority over the original task text.\n")
-	}
+	writeNotes(&b, card.Notes)
 
 	if checkOutput != "" {
 		fmt.Fprintf(&b, "\n## The checks failed after your previous attempt\n\n```\n%s\n```\nFix the cause.\n", tail(checkOutput, 4000))
@@ -97,6 +86,66 @@ into a fresh coding session, in the order they should run, one session each:
 	return b.String()
 }
 
+// taskPrompt is the prompt of a task card: run in a folder, write the result file, nothing else.
+func taskPrompt(card Card, project Project, dir, resultPath, checkOutput string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `You are working unattended on a task from a kanban board. Nobody is watching this session, so never wait for input.
+
+Project: %s
+Working directory: %s
+`, project.Name, dir)
+	if len(card.AddDirs) > 0 {
+		fmt.Fprintf(&b, "You may also read and write in: %s\n", strings.Join(card.AddDirs, ", "))
+	}
+
+	fmt.Fprintf(&b, "\n## Task\n\n%s\n\n%s\n", card.Title, strings.TrimSpace(card.Body))
+	writeNotes(&b, card.Notes)
+
+	if checkOutput != "" {
+		fmt.Fprintf(&b, "\n## The check failed after your previous attempt\n\n```\n%s\n```\nFix the cause.\n", tail(checkOutput, 4000))
+	}
+	if card.Check != "" {
+		fmt.Fprintf(&b, "\nWhen you are done, this check runs in the working directory and must exit 0: `%s`\n", card.Check)
+	}
+
+	fmt.Fprintf(&b, `
+## Rules
+
+- Work only inside the working directory and the folders named above.
+- Do not commit, push, merge, deploy or switch branches unless the task says so.
+- Never use production credentials or secrets.
+- If the task is too unclear to do well, do not guess: answer with status "question" and one concrete question.
+
+## When you are finished
+
+Write the file %s with this JSON:
+
+{
+  "status": "done", "question" or "failed",
+  "summary": "2-3 sentences in plain language: what you did, or why it failed",
+  "question": "only when status is question: one concrete question",
+  "outputs": ["files you wrote, as paths relative to the folder they belong to"]
+}
+`, resultPath)
+	return b.String()
+}
+
+// writeNotes adds the card's conversation to a prompt.
+func writeNotes(b *strings.Builder, notes []Note) {
+	if len(notes) == 0 {
+		return
+	}
+	b.WriteString("\n## Conversation so far (oldest first)\n\n")
+	for _, n := range notes {
+		who := "Owner"
+		if n.From == "agent" {
+			who = "Agent"
+		}
+		fmt.Fprintf(b, "- %s: %s\n", who, n.Text)
+	}
+	b.WriteString("\nThe owner's latest messages take priority over the original task text.\n")
+}
+
 func reviewPrompt(card Card, project Project) string {
 	return fmt.Sprintf(`You are reviewing work done unattended by another AI agent. Nobody is watching this session.
 
@@ -150,11 +199,19 @@ type claudeOpts struct {
 	// picks its own), Resume continues an earlier one instead of starting fresh.
 	SessionID string
 	Resume    string
+	// AddDirs are extra folders the agent may work in (task cards), passed as --add-dir.
+	AddDirs []string
 }
 
 // resumePrompt continues a build session that a usage limit stopped.
 const resumePrompt = `The usage limit that stopped you has reset. Continue exactly where you left off and finish the task,
 including writing the result file as instructed at the start.`
+
+// answerPrompt continues a session that stopped on a question, once the owner has answered.
+func answerPrompt(answer string) string {
+	return "The owner answered your question:\n\n" + answer +
+		"\n\nContinue the task and write the result file as instructed at the start."
+}
 
 // claudeOptions adds the runner subagent (per the card's delegate mode) and the subagent model to a
 // Claude step. Other providers get the prompt back unchanged.

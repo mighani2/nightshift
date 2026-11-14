@@ -48,6 +48,13 @@ export interface Card {
   notes: Note[];
   /** Ready-to-paste prompts for follow-up sessions when the result is a plan or review. */
   nextSteps?: NextStep[] | null;
+  /** "task": runs the agent in cwd and reads its result file; no worktree, review or ship. "" = code card. */
+  kind?: "task" | "";
+  cwd?: string;          // task folder, relative to the project root
+  addDirs?: string[];    // absolute folders the task agent may also work in
+  check?: string;        // shell command run in cwd after the task; must exit 0
+  resultPath?: string;   // absolute, or relative to cwd; "" = .nightshift-result.json
+  externalRef?: string;  // set by clients (Content Studio) to find their cards
   createdAt: string;
   updatedAt: string;
 }

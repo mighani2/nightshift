@@ -23,6 +23,9 @@ const (
 	StatusDone     = "done"
 )
 
+// KindTask is the card kind that runs an agent in a folder and reads its result file (see Card.Kind).
+const KindTask = "task"
+
 var ErrNotFound = errors.New("not found")
 
 type Note struct {
@@ -76,8 +79,24 @@ type Card struct {
 	// NextSteps are ready-to-paste prompts for follow-up work sessions, when the result is a plan
 	// or review someone else implements. Empty for ordinary cards.
 	NextSteps []NextStep `json:"nextSteps"`
-	CreatedAt string     `json:"createdAt"`
-	UpdatedAt string     `json:"updatedAt"`
+
+	// Kind "task" runs the agent in Cwd without a worktree, review, evidence or ship, and reads its
+	// result from ResultPath. "" = a code card (the full pipeline).
+	Kind string `json:"kind"`
+	// Cwd is the task's start folder, relative to the project root ("" = the root).
+	Cwd string `json:"cwd"`
+	// AddDirs are absolute folders the task agent may also work in (--add-dir).
+	AddDirs []string `json:"addDirs"`
+	// Check is a shell command run in Cwd after the task is done; it must exit 0.
+	Check string `json:"check"`
+	// ResultPath is where the task agent writes its result: absolute, or relative to Cwd.
+	// "" = .nightshift-result.json in Cwd.
+	ResultPath string `json:"resultPath"`
+	// ExternalRef lets a client (e.g. Content Studio) find its own cards: GET /api/cards?externalRef=…
+	ExternalRef string `json:"externalRef"`
+
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
 }
 
 type Run struct {
@@ -153,7 +172,7 @@ func defaultSettings() Settings {
 	s.QuietHours.Start = "23:00"
 	s.QuietHours.End = "07:00"
 	s.MaxReview = 3
-	s.MaxParallel = 1
+	s.MaxParallel = 2 // a "Run now" card doesn't wait behind a running night card
 	s.BurnHoursBeforeReset = 12
 	s.WorkStart = "07:00"
 	s.WeeklyCap = 70
@@ -268,6 +287,9 @@ func (s *Store) CreateCard(c Card) (Card, error) {
 	}
 	if c.After == nil {
 		c.After = []string{}
+	}
+	if c.AddDirs == nil {
+		c.AddDirs = []string{}
 	}
 	return c, s.put("cards", c.ID, c)
 }

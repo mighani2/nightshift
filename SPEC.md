@@ -84,11 +84,28 @@ Both the builder and the reviewer provider must pass. On top of that:
   failed on a limit message are queued again.
 New cards don't start while `review` holds `maxReview` cards.
 
+## Task cards
+
+`kind: "task"` is for work that isn't a code change: reports, audits, research, and the agent stages
+of Content Studio. Nothing about the client enters Nightshift; the card carries all it needs.
+
+1. The agent runs headless in `<project>/<cwd>` (no worktree, no branch), with `--add-dir` for each
+   of `addDirs`. Prompt: title, body, notes, and the result file instructions.
+2. The agent writes the result to `resultPath` in the shape of Content Studio's
+   `schemas/result.schema.json`: `status` (`done` | `question` | `failed`), `summary`, `question`,
+   `outputs` (files written). `.nightshift-result.json` is git-excluded in the project.
+3. `question` → `needs_you`; the session id is kept, so an answer resumes the same conversation with
+   the answer as its prompt. `failed` → `needs_you` with `summary` as `failure`.
+4. `done` → `check` runs in the task folder. On failure, one more attempt with the check output, then
+   `needs_you`. On success → `done` with `summary`.
+
+No review, evidence or ship step; the scheduler, quotas, usage limits and resume work as for code cards.
+
 ## Provider commands
 
 | Provider | Command                                                                                                   |
 |----------|-----------------------------------------------------------------------------------------------------------|
-| claude   | `claude -p <prompt> --model <m> --effort <e> --dangerously-skip-permissions --output-format text`          |
+| claude   | `claude -p <prompt> --dangerously-skip-permissions --output-format stream-json --verbose --model <m> --effort <e>` |
 | codex    | `codex exec -m <m> -c model_reasoning_effort=<e> --dangerously-bypass-approvals-and-sandbox -C <dir> <prompt>` |
 | grok     | `grok -p <prompt> -m <m> --reasoning-effort <e> --always-approve --cwd <dir>`                              |
 
@@ -157,6 +174,12 @@ interface Card {
   branch: string;
   notes: Note[];               // conversation: send-back feedback, answers, agent questions
   nextSteps: { title: string; prompt: string }[] | null;  // follow-up prompts from a plan/review card
+  kind: "task" | "";           // "" = code card (the pipeline above); "task" see "Task cards"
+  cwd: string;                 // task: start folder, relative to the project root ("" = root)
+  addDirs: string[];           // task: absolute folders the agent may also work in (--add-dir)
+  check: string;               // task: shell command run in cwd after the agent is done; must exit 0
+  resultPath: string;          // task: absolute, or relative to cwd; "" = .nightshift-result.json in cwd
+  externalRef: string;         // set by a client to find its own cards (GET /api/cards?externalRef=…)
   createdAt: string;
   updatedAt: string;
 }
@@ -209,7 +232,7 @@ interface Settings {
   subagentModel: "inherit" | "sonnet" | "haiku" | "";  // last card's subagent model (form default: sonnet)
   quietHours: { start: string; end: string };    // "23:00", "07:00" local time
   maxReview: number;                             // default 3
-  maxParallel: number;                           // default 1
+  maxParallel: number;                           // default 2 (a "Run now" card doesn't wait behind a night card)
   burnHoursBeforeReset: number;                  // default 12
   workStart: string;                             // "07:00": every 5-hour window resets by then
   weeklyCap: number;                             // default 70 (% of Claude weekly), 0 = off
@@ -223,8 +246,8 @@ interface Settings {
 | Method | Path                           | Body                                   | Returns         |
 |--------|--------------------------------|----------------------------------------|-----------------|
 | GET    | `/api/health`                  |                                        | `{ok:true}` (no token needed) |
-| GET    | `/api/cards`                   |                                        | `Card[]`        |
-| POST   | `/api/cards`                   | `{projectId,title,body,provider?,model?,effort?,reviewer?,delegate?,subagentModel?,status?,runNow?}` | `Card` |
+| GET    | `/api/cards`                   | query `externalRef` (optional): only cards with that ref | `Card[]` |
+| POST   | `/api/cards`                   | `{projectId,title,body,provider?,model?,effort?,reviewer?,delegate?,subagentModel?,status?,runNow?,keepDefaults?,kind?,cwd?,addDirs?,check?,resultPath?,externalRef?}` (`cwd`…`resultPath` only with `kind:"task"`) | `Card` |
 | PATCH  | `/api/cards/{id}`              | any of `title,body,projectId,provider,model,effort,reviewer,delegate,subagentModel,runNow` | `Card` |
 | DELETE | `/api/cards/{id}`              |                                        | `{ok:true}`     |
 | POST   | `/api/cards/{id}/move`         | `{status,position}` (user may move between inbox/queue only, and to/from done) | `Card` |
