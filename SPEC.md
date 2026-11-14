@@ -60,8 +60,9 @@ Pipeline for one card (daemon/runner.go):
    card → `needs_you` with `failure`.
 
 Scheduler (daemon/scheduler.go), every 60 s, at most `maxParallel` cards running:
-a `queue` card may start if `runNow`, OR (inside quiet hours AND its provider has quota left),
-OR (its provider's weekly limit resets within `burnHoursBeforeReset` hours AND quota is left).
+a `queue` card may start if `runNow`, OR (inside the night shift (`quietHours`) AND its provider has
+quota left), OR (its provider's weekly limit resets within `burnHoursBeforeReset` hours AND quota is
+left), OR (it is an "after reset" card inside its fresh window, see below).
 Both the builder and the reviewer provider must pass. On top of that:
 
 - **5-hour window rule** (keeps your limit at 100 % at `workStart`): every 5-hour window Nightshift
@@ -82,6 +83,12 @@ Both the builder and the reviewer provider must pass. On top of that:
   else 1 h), so other cards don't run into the same limit. The 5-hour window that opens at that
   reset is exempt from the 5-hour window rule (quiet hours still apply). At startup, cards that
   failed on a limit message are queued again.
+- **After reset** (`startAfter`): setting it to `"reset"` (board switch, `nightshift add|move --after reset`)
+  stores when the builder's open 5-hour window resets, plus 1 min (a later usage-limit pause wins; no
+  open window = now). The card waits until then, then may use the 5-hour window that opens at that
+  time: it ignores the night shift for both agents, and the builder is exempt from the 5-hour window
+  rule, like after a limit hit. Hard limits (95 %, limit pauses, weekly cap) still apply. Once that
+  window is over the card is automatic again, so it never runs into your next day.
 New cards don't start while `review` holds `maxReview` cards.
 
 ## Task cards
@@ -165,6 +172,7 @@ interface Card {
   failure: string;             // set when the card failed or was rolled back (status needs_you)
   waitingUntil: string;        // ISO; last run stopped on a usage limit, card resumes after this ("" otherwise)
   resumeSession: string;       // agent session the limit stopped; the next build continues it
+  startAfter: string;          // ISO; "after reset" card, may start from here in that 5-hour window ("" = automatic)
   summary: string;             // plain-language result written by the agent
   howToTest: string;
   visible: boolean;            // the change is visible in the UI
@@ -230,7 +238,7 @@ interface Settings {
   reviewer: AgentChoice & { enabled: boolean };  // last card's reviewer
   delegate: "off" | "on" | "auto" | "";          // last card's delegate mode
   subagentModel: "inherit" | "sonnet" | "haiku" | "";  // last card's subagent model (form default: sonnet)
-  quietHours: { start: string; end: string };    // "23:00", "07:00" local time
+  quietHours: { start: string; end: string };    // the night shift, "23:00", "07:00" local time
   maxReview: number;                             // default 3
   maxParallel: number;                           // default 2 (a "Run now" card doesn't wait behind a night card)
   burnHoursBeforeReset: number;                  // default 12

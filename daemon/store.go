@@ -66,6 +66,9 @@ type Card struct {
 	// WaitingUntil is set when the card's last run stopped on a usage limit: it is back in the
 	// queue and resumes after this time (RFC3339). Cleared when it starts again.
 	WaitingUntil string `json:"waitingUntil"`
+	// StartAfter (RFC3339) holds a "start after the reset" card back until then. From then on it may
+	// use the 5-hour window that opens at that time, also outside the night shift. "" = automatic.
+	StartAfter string `json:"startAfter"`
 	// ResumeSession is the agent session a usage limit stopped; the next build continues it.
 	ResumeSession string   `json:"resumeSession"`
 	Summary       string   `json:"summary"`

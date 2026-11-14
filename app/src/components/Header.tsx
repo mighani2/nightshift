@@ -188,7 +188,7 @@ function ProviderDetails({ usage, name }: { usage: ProviderUsage; name: string }
           A run hit the usage limit. Queued cards wait until {formatReset(usage.pausedUntil!)}.
         </p>
       )}
-      {!usage.available && <p className="text-xs text-muted-foreground">{usage.error || "No quota data."} Runs only during quiet hours.</p>}
+      {!usage.available && <p className="text-xs text-muted-foreground">{usage.error || "No quota data."} Runs only during the night shift.</p>}
       {usage.windows.map((w) => {
         const pct = Math.max(0, Math.min(100, w.usedPercent));
         const reset = formatReset(w.resetsAt);

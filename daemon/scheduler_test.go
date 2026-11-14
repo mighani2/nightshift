@@ -134,3 +134,62 @@ func TestWindowsFor(t *testing.T) {
 		t.Error("opus should be stopped by the weekly cap")
 	}
 }
+
+func TestAfterReset(t *testing.T) {
+	at := time.Date(2026, 11, 14, 21, 48, 0, 0, time.UTC)
+	c := Card{StartAfter: at.Format(time.RFC3339)}
+	cases := []struct {
+		t           time.Time
+		wait, shift bool
+	}{
+		{at.Add(-time.Minute), true, false},
+		{at, false, true},
+		{at.Add(4*time.Hour + 59*time.Minute), false, true},
+		{at.Add(5 * time.Hour), false, false}, // window over: automatic again
+	}
+	for _, k := range cases {
+		if w, s := afterReset(c, k.t); w != k.wait || s != k.shift {
+			t.Errorf("afterReset at %s = %v,%v, want %v,%v", k.t.Format("15:04"), w, s, k.wait, k.shift)
+		}
+	}
+	if w, s := afterReset(Card{}, at); w || s {
+		t.Error("a card without StartAfter must be automatic")
+	}
+}
+
+func TestResolveStartAfter(t *testing.T) {
+	now := time.Date(2026, 11, 14, 18, 30, 0, 0, time.UTC)
+	reset := now.Add(3*time.Hour + 17*time.Minute).Format(time.RFC3339)
+	u := ProviderUsage{Windows: []UsageWindow{{Name: "session", UsedPercent: 82, ResetsAt: &reset}, {Name: "weekly", UsedPercent: 9, ResetsAt: &reset}}}
+	got, _ := resolveStartAfter("reset", u, time.Time{}, now)
+	if want := now.Add(3*time.Hour + 18*time.Minute).Format(time.RFC3339); got != want {
+		t.Errorf("reset with open window = %s, want %s", got, want)
+	}
+	if got, _ := resolveStartAfter("reset", ProviderUsage{}, time.Time{}, now); got != now.Format(time.RFC3339) {
+		t.Errorf("reset without open window = %s, want now", got)
+	}
+	pause := now.Add(4 * time.Hour)
+	if got, _ := resolveStartAfter("reset", u, pause, now); got != pause.Format(time.RFC3339) {
+		t.Errorf("a later limit pause must win, got %s", got)
+	}
+	if got, _ := resolveStartAfter("", u, time.Time{}, now); got != "" {
+		t.Errorf("empty clears, got %s", got)
+	}
+	if _, err := resolveStartAfter("morgen", u, time.Time{}, now); err == nil {
+		t.Error("garbage must be rejected")
+	}
+}
+
+// The fresh window after the reset may run in the evening and past work start: 21:48 + 5 h.
+func TestAfterResetRunsOutsideNightShift(t *testing.T) {
+	st := defaultSettings()
+	st.QuietHours.Start, st.QuietHours.End, st.WorkStart = "00:00", "05:00", "07:00"
+	evening := time.Date(2026, 11, 14, 21, 48, 0, 0, time.Local)
+	ws := []UsageWindow{{Name: "session", UsedPercent: 0}}
+	if ok, _ := quotaAllows("claude", ws, st, false, false, evening); ok {
+		t.Fatal("automatic cards wait for the night shift")
+	}
+	if ok, why := quotaAllows("claude", ws, st, true, true, evening); !ok {
+		t.Errorf("a start-after-reset card in its fresh window must run, got %q", why)
+	}
+}

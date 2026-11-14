@@ -38,6 +38,8 @@ export interface Card {
   failure: string;
   /** Last run stopped on a usage limit: queued again, resumes after this time (ISO). */
   waitingUntil?: string;
+  /** "Start after reset": the card may start from this time (ISO), also outside the night shift. */
+  startAfter?: string;
   summary: string;
   howToTest: string;
   visible: boolean;
@@ -162,7 +164,7 @@ export interface NewCard {
   status?: Status;
 }
 
-export type CardPatch = Partial<Pick<Card, "title" | "body" | "projectId" | "provider" | "model" | "effort" | "reviewer" | "delegate" | "subagentModel" | "runNow">>;
+export type CardPatch = Partial<Pick<Card, "title" | "body" | "projectId" | "provider" | "model" | "effort" | "reviewer" | "delegate" | "subagentModel" | "runNow">> & { startAfter?: string /* "reset", ISO or "" */ };
 export type ProjectPatch = { name?: string; baseBranch?: string; profile?: Profile | null };
 
 const LOCAL_URL = "http://127.0.0.1:47777";

@@ -19,6 +19,7 @@ export function CardFace({ card, project, providers, overlay }: FaceProps) {
   const failed = card.status === "needs_you" && !!card.failure;
   const question = card.status === "needs_you" && !!card.question && !card.failure;
   const waiting = card.status === "queue" && !!card.waitingUntil && new Date(card.waitingUntil).getTime() > Date.now();
+  const afterReset = card.status === "queue" && !waiting && !!card.startAfter && new Date(card.startAfter).getTime() > Date.now();
   const thumbs = card.status === "review" && (card.before[0] || card.after[0]);
   const agent = agentLabel(card, providers);
   const hue = projectHue(card.projectId);
@@ -63,6 +64,12 @@ export function CardFace({ card, project, providers, overlay }: FaceProps) {
         <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-amber/[0.08] px-2 py-1.5 text-[11px] text-amber">
           <Hourglass className="size-3.5 shrink-0" />
           <span>Usage limit · resumes {formatReset(card.waitingUntil!)}</span>
+        </div>
+      )}
+      {afterReset && (
+        <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-amber/[0.08] px-2 py-1.5 text-[11px] text-amber">
+          <Hourglass className="size-3.5 shrink-0" />
+          <span>After reset · starts {formatReset(card.startAfter!)}</span>
         </div>
       )}
       {failed && (

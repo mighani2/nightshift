@@ -129,6 +129,8 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 		SubagentModel string       `json:"subagentModel"`
 		Status        string       `json:"status"`
 		RunNow        bool         `json:"runNow"`
+		// StartAfter: "reset" (after the builder's 5-hour window resets), an RFC3339 time, or "".
+		StartAfter string `json:"startAfter"`
 		// KeepDefaults: don't make this card's choices the new-card form's defaults (CLI cards).
 		KeepDefaults bool `json:"keepDefaults"`
 		// Task cards, see Card.Kind.
@@ -179,6 +181,10 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 		ExternalRef: strings.TrimSpace(in.ExternalRef)}
 	builder := resolveChoice(card, st)
 	card.Provider, card.Model, card.Effort = builder.Provider, builder.Model, builder.Effort
+	if card.StartAfter, err = a.startAfter(in.StartAfter, card.Provider); err != nil {
+		httpError(w, 400, err.Error())
+		return
+	}
 	if in.Reviewer != nil {
 		card.Reviewer = in.Reviewer
 	} else {
@@ -251,6 +257,7 @@ func (a *API) patchCard(w http.ResponseWriter, r *http.Request) {
 		Delegate      *string      `json:"delegate"`
 		SubagentModel *string      `json:"subagentModel"`
 		RunNow        *bool        `json:"runNow"`
+		StartAfter    *string      `json:"startAfter"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -291,8 +298,23 @@ func (a *API) patchCard(w http.ResponseWriter, r *http.Request) {
 		if in.RunNow != nil {
 			c.RunNow = *in.RunNow
 		}
+		if in.StartAfter != nil {
+			v, err := a.startAfter(*in.StartAfter, c.Provider)
+			if err != nil {
+				return err
+			}
+			c.StartAfter = v
+		}
 		return nil
 	})
+}
+
+// startAfter resolves a card's "startAfter" input against the provider's quota right now.
+func (a *API) startAfter(in, provider string) (string, error) {
+	if provider == "" {
+		provider = a.store.Settings().Defaults.Provider
+	}
+	return resolveStartAfter(strings.TrimSpace(in), a.usage.For(provider), a.store.LimitPauses()[provider], time.Now())
 }
 
 func (a *API) deleteCard(w http.ResponseWriter, r *http.Request) {

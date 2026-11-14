@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"sort"
 	"strings"
@@ -72,16 +73,62 @@ func (s *Scheduler) Tick() {
 
 // mayStart checks every agent a card will use: the builder and, later in the run, the reviewer.
 func (s *Scheduler) mayStart(c Card, st Settings, t time.Time) bool {
-	agents := []AgentChoice{resolveChoice(c, st)}
+	wait, shift := afterReset(c, t)
+	if wait {
+		return false
+	}
+	builder := resolveChoice(c, st)
+	agents := []AgentChoice{builder}
 	if rv, ok := resolveReviewer(c, st); ok {
 		agents = append(agents, rv)
 	}
 	for _, a := range agents {
-		if ok, _ := s.allowed(a.Provider, a.Model, st, t); !ok {
+		// The fresh window belongs to the builder's provider; the reviewer only skips the night shift.
+		if ok, _ := s.allowed(a.Provider, a.Model, st, t, shift, shift && a.Provider == builder.Provider); !ok {
 			return false
 		}
 	}
 	return true
+}
+
+// afterReset reads a card's StartAfter: wait = not yet; shift = t lies in the 5-hour window that
+// opens at StartAfter, which the card may use outside the night shift. Afterwards the card is
+// automatic again, so it never runs into your next day.
+func afterReset(c Card, t time.Time) (wait, shift bool) {
+	at, err := time.Parse(time.RFC3339, c.StartAfter)
+	if c.StartAfter == "" || err != nil {
+		return false, false
+	}
+	if t.Before(at) {
+		return true, false
+	}
+	return false, t.Before(at.Add(sessionWindow))
+}
+
+// resolveStartAfter turns a "startAfter" input into the stored value: "reset" = when the provider's
+// open 5-hour window resets, or its usage-limit pause ends (the later one, plus a minute because the
+// CLIs round reset times), else now. An RFC3339 time is kept, "" clears it.
+func resolveStartAfter(in string, u ProviderUsage, pause, t time.Time) (string, error) {
+	switch in {
+	case "":
+		return "", nil
+	case "reset":
+		at := t
+		for _, w := range u.Windows {
+			if r, ok := resetTime(w, t); ok && w.Name == "session" && r.After(at) {
+				at = r.Add(time.Minute)
+			}
+		}
+		if pause.After(at) {
+			at = pause
+		}
+		return at.UTC().Format(time.RFC3339), nil
+	}
+	at, err := time.Parse(time.RFC3339, in)
+	if err != nil {
+		return "", errors.New(`startAfter must be "reset", an RFC3339 time or empty`)
+	}
+	return at.UTC().Format(time.RFC3339), nil
 }
 
 // Margins for the 5-hour window rule, see sessionAllows.
@@ -91,8 +138,10 @@ const (
 	minRunway     = 60 * time.Minute // a card needs this long before its window resets
 )
 
-// allowed reports whether a provider's model may be used now, and why.
-func (s *Scheduler) allowed(provider, model string, st Settings, t time.Time) (bool, string) {
+// allowed reports whether a provider's model may be used now, and why. anyTime lets a
+// "start after reset" card run outside the night shift; fresh waives the work-start rule for the
+// 5-hour window that opened at its reset.
+func (s *Scheduler) allowed(provider, model string, st Settings, t time.Time, anyTime, fresh bool) (bool, string) {
 	// A run stopped on this provider's usage limit: wait for the reset the CLI announced, even
 	// if the quota reading says otherwise (it lags, or failed, when the last limit was hit).
 	pause := s.store.LimitPauses()[provider]
@@ -101,10 +150,10 @@ func (s *Scheduler) allowed(provider, model string, st Settings, t time.Time) (b
 	}
 	// The 5-hour window that opens at that reset may be used even if it runs past work start:
 	// otherwise the hours after a limit hit stay unused until the next night.
-	afterLimit := !pause.IsZero() && t.Before(pause.Add(sessionWindow))
+	afterLimit := fresh || (!pause.IsZero() && t.Before(pause.Add(sessionWindow)))
 
 	u := s.usage.For(provider)
-	quiet := inQuietHours(st.QuietHours.Start, st.QuietHours.End, t)
+	quiet := anyTime || inQuietHours(st.QuietHours.Start, st.QuietHours.End, t)
 	if !u.Available {
 		// No quota data (e.g. a CLI not logged in): only use it during quiet hours.
 		return quiet, "quiet hours, no quota data"

@@ -37,9 +37,12 @@ const cliUsage = `nightshift: put cards on the Nightshift board
       --model M        model id, e.g. claude-fable-5-2 (default: the board's default)
       --effort E       low | medium | high | xhigh | max
       --no-review      skip the code review step
+      --after reset    start after the current 5-hour window resets, also outside the night shift
+                       (or an RFC3339 time); the card then uses that fresh window
   nightshift cards [--status S]             list cards (inbox, queue, running, needs_you, review, done)
   nightshift move ID COLUMN [--top]         move a card to inbox, queue or done (end of the column)
       --top            put it at the top of the column instead (runs first in the Queue)
+      --after reset    as for add; --after "" makes the card automatic again
 `
 
 func runCLI(cmd string, args []string) error {
@@ -85,6 +88,7 @@ func cliAdd(args []string) error {
 	model := fs.String("model", "", "")
 	effort := fs.String("effort", "", "")
 	noReview := fs.Bool("no-review", false, "")
+	after := fs.String("after", "", "")
 	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
 	_ = fs.Parse(args)
 
@@ -116,6 +120,9 @@ func cliAdd(args []string) error {
 	if *noReview {
 		in["reviewer"] = AgentChoice{}
 	}
+	if *after != "" {
+		in["startAfter"] = *after
+	}
 	var c Card
 	if err := call("POST", "/api/cards", in, &c); err != nil {
 		return err
@@ -124,7 +131,7 @@ func cliAdd(args []string) error {
 	if c.Status == StatusQueue {
 		column = "Queue (runs at the next allowed time)"
 	}
-	fmt.Printf("Added %s to %s: %q → %s\n", c.ID, p.Name, c.Title, column)
+	fmt.Printf("Added %s to %s: %q → %s%s\n", c.ID, p.Name, c.Title, column, startNote(c))
 	return nil
 }
 
@@ -156,6 +163,7 @@ func cliCards(args []string) error {
 func cliMove(args []string) error {
 	fs := flag.NewFlagSet("move", flag.ExitOnError)
 	top := fs.Bool("top", false, "")
+	after := fs.String("after", "-", "") // "-" = leave as is
 	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
 	// Flags may come before or after the two arguments.
 	var pos []string
@@ -194,12 +202,26 @@ func cliMove(args []string) error {
 	} else if found && edge >= position {
 		position = edge + 1
 	}
+	if *after != "-" {
+		if err := call("PATCH", "/api/cards/"+id, map[string]any{"startAfter": *after}, nil); err != nil {
+			return err
+		}
+	}
 	var c Card
 	if err := call("POST", "/api/cards/"+id+"/move", map[string]any{"status": status, "position": position}, &c); err != nil {
 		return err
 	}
-	fmt.Printf("Moved %s %q: %s → %s\n", c.ID, oneLine(c.Title, 60), card.Status, c.Status)
+	fmt.Printf("Moved %s %q: %s → %s%s\n", c.ID, oneLine(c.Title, 60), card.Status, c.Status, startNote(c))
 	return nil
+}
+
+// startNote tells when a "start after reset" card may start, in local time.
+func startNote(c Card) string {
+	at, err := time.Parse(time.RFC3339, c.StartAfter)
+	if c.StartAfter == "" || err != nil {
+		return ""
+	}
+	return ", starts after " + at.Local().Format("Mon 15:04")
 }
 
 // readBody takes --body, --body-file, or stdin when the body is "-" or piped in.
@@ -277,6 +299,9 @@ func call(method, path string, in, out any) error {
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&e)
 		return fmt.Errorf("nightshift: %s", e.Error)
+	}
+	if out == nil {
+		return nil
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }

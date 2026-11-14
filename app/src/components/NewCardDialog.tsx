@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Inbox, ListPlus, Zap } from "lucide-react";
+import { Hourglass, Inbox, ListPlus, Zap } from "lucide-react";
 import { api, type Delegate, type Status, type SubagentModel } from "@/lib/api";
 import { projectHue } from "@/lib/format";
 import { useStore } from "@/lib/store";
@@ -30,6 +30,7 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
   const [delegate, setDelegate] = useState<Delegate>("auto");
   const [subagentModel, setSubagentModel] = useState<SubagentModel>("sonnet");
   const [runNow, setRunNow] = useState(false);
+  const [afterReset, setAfterReset] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // Fresh form each time it opens; remember the last project used.
@@ -46,6 +47,7 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
     setDelegate(settings?.delegate || "auto");
     setSubagentModel(settings?.subagentModel || "sonnet");
     setRunNow(false);
+    setAfterReset(false);
   }, [open]);
 
   const valid = !!projectId && title.trim().length > 0 && !!agent.provider;
@@ -57,8 +59,9 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
     const created = await run(() =>
       api.createCard({ projectId, title: title.trim(), body, provider: agent.provider, model: agent.model, effort: agent.effort, reviewer, delegate, subagentModel, status }),
     );
-    // runNow isn't part of the create body, so set it right after.
-    const card = created && runNow ? ((await run(() => api.updateCard(created.id, { runNow: true }))) ?? created) : created;
+    // runNow and startAfter aren't part of the create body, so set them right after.
+    const extra = { ...(runNow && { runNow: true }), ...(afterReset && { startAfter: "reset" }) };
+    const card = created && (runNow || afterReset) ? ((await run(() => api.updateCard(created.id, extra))) ?? created) : created;
     setBusy(false);
     if (card) {
       putCard(card);
@@ -147,10 +150,20 @@ export function NewCardDialog({ open, onOpenChange, onNeedProject }: Props) {
                 <Zap className="size-4 text-amber" />
                 <span>
                   <span className="block text-sm font-medium">Run now</span>
-                  <span className="block text-xs text-muted-foreground">Skip the quiet hours and start as soon as a slot is free.</span>
+                  <span className="block text-xs text-muted-foreground">Skip the night shift and start as soon as a slot is free.</span>
                 </span>
               </span>
               <Switch checked={runNow} onCheckedChange={setRunNow} />
+            </label>
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2.5">
+              <span className="flex items-center gap-2.5">
+                <Hourglass className="size-4 text-amber" />
+                <span>
+                  <span className="block text-sm font-medium">After reset</span>
+                  <span className="block text-xs text-muted-foreground">Start when your current 5-hour window resets and use the fresh one, also before the night shift.</span>
+                </span>
+              </span>
+              <Switch checked={afterReset} onCheckedChange={setAfterReset} />
             </label>
           </div>
         )}

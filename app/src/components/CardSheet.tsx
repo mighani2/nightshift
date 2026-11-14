@@ -11,6 +11,7 @@ import {
   Copy,
   ExternalLink,
   GitBranch,
+  Hourglass,
   Loader2,
   ListPlus,
   MessageCircleQuestion,
@@ -23,7 +24,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api, fileUrl, getRemote, type Card, type NextStep, type Run } from "@/lib/api";
-import { duration, modelName, projectHue, providerName, relativeTime, STATUS_LABEL } from "@/lib/format";
+import { duration, formatReset, modelName, projectHue, providerName, relativeTime, STATUS_LABEL } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -170,9 +171,18 @@ function CardDetail({ card, onClose }: { card: Card; onClose: () => void }) {
             <label className="flex cursor-pointer items-center justify-between rounded-xl border border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2.5">
               <span className="flex items-center gap-2.5 text-sm font-medium">
                 <Zap className="size-4 text-amber" /> Run now
-                <span className="text-xs font-normal text-muted-foreground">ignore quiet hours</span>
+                <span className="text-xs font-normal text-muted-foreground">ignore the night shift</span>
               </span>
               <Switch checked={card.runNow} onCheckedChange={(runNow) => patch({ runNow })} />
+            </label>
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2.5">
+              <span className="flex items-center gap-2.5 text-sm font-medium">
+                <Hourglass className="size-4 text-amber" /> After reset
+                <span className="text-xs font-normal text-muted-foreground">
+                  {card.startAfter ? `starts ${formatReset(card.startAfter)}, uses that 5-hour window` : "start when the 5-hour window resets"}
+                </span>
+              </span>
+              <Switch checked={!!card.startAfter} onCheckedChange={(on) => patch({ startAfter: on ? "reset" : "" })} />
             </label>
           </section>
 
