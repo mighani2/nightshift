@@ -32,6 +32,22 @@ Requirements: the `claude`, `codex` and `grok` CLIs logged in to your subscripti
 (for screenshots). The Mac has to be awake at night, e.g.
 `sudo pmset repeat wakeorpoweron MTWRFSU 23:00:00` and "Prevent automatic sleeping" on power.
 
+## Adding cards from other agents
+
+`nightshiftd install` also links a `nightshift` CLI into `~/.local/bin`:
+
+```sh
+nightshift projects                                  # id, name, path
+nightshift add --title "…" --body-file task.md       # Inbox; project = the git repo you're in
+nightshift add --title "…" --body - --queue < t.md   # straight into the Queue
+nightshift cards --status inbox
+```
+
+The skill in `skills/nightshift/` teaches Claude Code and Codex to write a card the night agent can do
+alone (goal, context, decisions, done-when). Link it once:
+`ln -s "$PWD/skills/nightshift" ~/.claude/skills/nightshift` (and `~/.codex/skills/`, `~/.agents/skills/`).
+Then say "put this into Nightshift" in any conversation.
+
 ## Using it from another Mac
 
 Run the daemon on one Mac only (the one that stays awake at night). Both Macs need Tailscale with the

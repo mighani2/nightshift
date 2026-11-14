@@ -24,11 +24,22 @@ func dataDir() string {
 }
 
 func main() {
+	// Called as "nightshift" (the symlink install makes): the CLI for adding cards.
+	if filepath.Base(os.Args[0]) == "nightshift" {
+		cmd := "help"
+		if len(os.Args) > 1 {
+			cmd = os.Args[1]
+		}
+		must(runCLI(cmd, os.Args[min(2, len(os.Args)):]))
+		return
+	}
 	cmd := "serve"
 	if len(os.Args) > 1 {
 		cmd = os.Args[1]
 	}
 	switch cmd {
+	case "projects", "add", "cards":
+		must(runCLI(cmd, os.Args[2:]))
 	case "serve":
 		serve()
 	case "install":
@@ -36,7 +47,7 @@ func main() {
 	case "uninstall":
 		must(uninstall())
 	default:
-		fmt.Fprintln(os.Stderr, "usage: nightshiftd [serve|install|uninstall]")
+		fmt.Fprintln(os.Stderr, "usage: nightshiftd [serve|install|uninstall|projects|add|cards]")
 		os.Exit(2)
 	}
 }
@@ -129,8 +140,25 @@ func install() error {
 		return fmt.Errorf("launchctl load: %v: %s", err, out)
 	}
 	fmt.Println("installed and started:", plistPath())
+	if link, err := linkCLI(bin); err != nil {
+		fmt.Println("couldn't link the nightshift CLI:", err)
+	} else {
+		fmt.Println("CLI:", link)
+	}
 	fmt.Println("log:", logFile)
 	return nil
+}
+
+// linkCLI makes ~/.local/bin/nightshift point at this binary, so agents can add cards.
+func linkCLI(bin string) (string, error) {
+	home, _ := os.UserHomeDir()
+	dir := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	link := filepath.Join(dir, "nightshift")
+	_ = os.Remove(link)
+	return link, os.Symlink(bin, link)
 }
 
 func uninstall() error {

@@ -1,0 +1,227 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"text/tabwriter"
+	"time"
+)
+
+// The CLI lets other agents (and you) put cards on the board from any terminal:
+//
+//	nightshift projects
+//	nightshift add --title "…" --body-file task.md      (project = the git repo you are in)
+//	nightshift cards --status inbox
+//
+// It talks to the local daemon with the token in the data folder.
+
+const cliUsage = `nightshift: put cards on the Nightshift board
+
+  nightshift projects                       list projects (id, name, path)
+  nightshift add --title T [options]        add a card to the Inbox
+      --project P      project id, name or path (default: the git repo of the current folder)
+      --body B         task description (or --body-file F, or "-" / stdin)
+      --body-file F    read the description from a file
+      --queue          put it straight into the Queue (runs tonight) instead of the Inbox
+      --provider X     claude | codex | grok (default: the board's default)
+      --model M        model id, e.g. claude-fable-5-2 (default: the board's default)
+      --effort E       low | medium | high | xhigh | max
+      --no-review      skip the code review step
+  nightshift cards [--status S]             list cards (inbox, queue, running, needs_you, review, done)
+`
+
+func runCLI(cmd string, args []string) error {
+	switch cmd {
+	case "projects":
+		return cliProjects()
+	case "add":
+		return cliAdd(args)
+	case "cards":
+		return cliCards(args)
+	case "help", "-h", "--help":
+		fmt.Print(cliUsage)
+		return nil
+	}
+	fmt.Fprint(os.Stderr, cliUsage)
+	os.Exit(2)
+	return nil
+}
+
+func cliProjects() error {
+	var ps []Project
+	if err := call("GET", "/api/projects", nil, &ps); err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tNAME\tPATH")
+	for _, p := range ps {
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", p.ID, p.Name, p.Path)
+	}
+	return tw.Flush()
+}
+
+func cliAdd(args []string) error {
+	fs := flag.NewFlagSet("add", flag.ExitOnError)
+	project := fs.String("project", "", "")
+	title := fs.String("title", "", "")
+	body := fs.String("body", "", "")
+	bodyFile := fs.String("body-file", "", "")
+	queue := fs.Bool("queue", false, "")
+	provider := fs.String("provider", "", "")
+	model := fs.String("model", "", "")
+	effort := fs.String("effort", "", "")
+	noReview := fs.Bool("no-review", false, "")
+	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
+	_ = fs.Parse(args)
+
+	if strings.TrimSpace(*title) == "" {
+		return errors.New("--title is required")
+	}
+	text, err := readBody(*body, *bodyFile)
+	if err != nil {
+		return err
+	}
+	var ps []Project
+	if err := call("GET", "/api/projects", nil, &ps); err != nil {
+		return err
+	}
+	p, err := pickProject(ps, *project)
+	if err != nil {
+		return err
+	}
+	in := map[string]any{
+		"projectId": p.ID, "title": *title, "body": text,
+		"status": StatusInbox, "keepDefaults": true,
+	}
+	if *queue {
+		in["status"] = StatusQueue
+	}
+	if *provider != "" {
+		in["provider"], in["model"], in["effort"] = *provider, *model, *effort
+	}
+	if *noReview {
+		in["reviewer"] = AgentChoice{}
+	}
+	var c Card
+	if err := call("POST", "/api/cards", in, &c); err != nil {
+		return err
+	}
+	column := "Inbox (drag it to Queue when it's ready)"
+	if c.Status == StatusQueue {
+		column = "Queue (runs at the next allowed time)"
+	}
+	fmt.Printf("Added %s to %s: %q → %s\n", c.ID, p.Name, c.Title, column)
+	return nil
+}
+
+func cliCards(args []string) error {
+	fs := flag.NewFlagSet("cards", flag.ExitOnError)
+	status := fs.String("status", "", "")
+	_ = fs.Parse(args)
+	var cs []Card
+	if err := call("GET", "/api/cards", nil, &cs); err != nil {
+		return err
+	}
+	var ps []Project
+	_ = call("GET", "/api/projects", nil, &ps)
+	names := map[string]string{}
+	for _, p := range ps {
+		names[p.ID] = p.Name
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tSTATUS\tPROJECT\tTITLE")
+	for _, c := range cs {
+		if *status == "" || c.Status == *status {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", c.ID, c.Status, names[c.ProjectID], oneLine(c.Title, 80))
+		}
+	}
+	return tw.Flush()
+}
+
+// readBody takes --body, --body-file, or stdin when the body is "-" or piped in.
+func readBody(body, file string) (string, error) {
+	switch {
+	case file != "":
+		b, err := os.ReadFile(file)
+		return string(b), err
+	case body == "-":
+		b, err := io.ReadAll(os.Stdin)
+		return string(b), err
+	case body != "":
+		return body, nil
+	}
+	if st, err := os.Stdin.Stat(); err == nil && st.Mode()&os.ModeCharDevice == 0 {
+		b, err := io.ReadAll(os.Stdin)
+		return string(b), err
+	}
+	return "", nil
+}
+
+// pickProject finds a project by id, name or path; with none given, the one containing the
+// current folder's git repository.
+func pickProject(ps []Project, want string) (Project, error) {
+	if want == "" {
+		top, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
+		if err != nil {
+			return Project{}, errors.New("not inside a git repository: pass --project (see `nightshift projects`)")
+		}
+		want = strings.TrimSpace(string(top))
+	}
+	abs := want
+	if a, err := filepath.Abs(want); err == nil {
+		abs = a
+	}
+	for _, p := range ps {
+		if p.ID == want || strings.EqualFold(p.Name, want) || samePath(p.Path, abs) {
+			return p, nil
+		}
+	}
+	return Project{}, fmt.Errorf("no Nightshift project matches %q: add it in the app first, or see `nightshift projects`", want)
+}
+
+func samePath(a, b string) bool {
+	ra, err1 := filepath.EvalSymlinks(a)
+	rb, err2 := filepath.EvalSymlinks(b)
+	if err1 != nil || err2 != nil {
+		return filepath.Clean(a) == filepath.Clean(b)
+	}
+	return ra == rb
+}
+
+// call sends one request to the local daemon and decodes the JSON answer into out.
+func call(method, path string, in, out any) error {
+	token, err := os.ReadFile(filepath.Join(dataDir(), "token"))
+	if err != nil {
+		return errors.New("no Nightshift token found: is the daemon installed on this Mac?")
+	}
+	var body io.Reader
+	if in != nil {
+		b, _ := json.Marshal(in)
+		body = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, "http://"+listenAddr+path, body)
+	req.Header.Set("X-Nightshift-Token", strings.TrimSpace(string(token)))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		return errors.New("the Nightshift daemon isn't running (start it with `nightshiftd install`)")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&e)
+		return fmt.Errorf("nightshift: %s", e.Error)
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}

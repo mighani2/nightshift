@@ -119,6 +119,8 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 		SubagentModel string       `json:"subagentModel"`
 		Status        string       `json:"status"`
 		RunNow        bool         `json:"runNow"`
+		// KeepDefaults: don't make this card's choices the new-card form's defaults (CLI cards).
+		KeepDefaults bool `json:"keepDefaults"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -168,9 +170,11 @@ func (a *API) createCard(w http.ResponseWriter, r *http.Request) {
 		st.Reviewer.AgentChoice = *card.Reviewer
 	}
 	st.Reviewer.Enabled = card.Reviewer.Provider != ""
-	if err := a.store.SaveSettings(st); err != nil {
-		httpError(w, 500, err.Error())
-		return
+	if !in.KeepDefaults {
+		if err := a.store.SaveSettings(st); err != nil {
+			httpError(w, 500, err.Error())
+			return
+		}
 	}
 	c, err := a.store.CreateCard(card)
 	if err != nil {
