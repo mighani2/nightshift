@@ -17,6 +17,7 @@ import (
 // limitError is returned by runAgent when the agent stopped on a usage limit.
 type limitError struct {
 	Provider string
+	Session  string // the stopped session, to resume after the reset ("" = unknown)
 	Until    time.Time
 	Message  string
 }

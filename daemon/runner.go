@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/google/uuid"
 )
 
 const (
@@ -285,7 +286,23 @@ func (r *Runner) build(card Card, project Project, wt string, choice AgentChoice
 	_ = os.Remove(filepath.Join(wt, resultFile))
 	prompt := buildPrompt(card, project, wt, checkOutput)
 	prompt, opts := claudeOptions(card, choice, prompt)
-	if err := r.runAgent(card.ID, "build", choice, wt, prompt, opts); err != nil {
+	resume := card.ResumeSession
+	if resume != "" && checkOutput == "" {
+		opts.Resume = resume
+		err := r.runAgent(card.ID, "build", choice, wt, resumePrompt, opts)
+		r.store.UpdateCard(card.ID, func(c *Card) error { c.ResumeSession = ""; return nil })
+		if _, ok := asLimit(err); ok {
+			return res, err
+		}
+		if err != nil {
+			// The session may be gone (e.g. the CLI cleaned it up): start over in the same worktree.
+			r.note(card.ID, "Couldn't continue the stopped session, starting over: "+firstLine(err.Error()))
+			opts.Resume = ""
+			if err := r.runAgent(card.ID, "build", choice, wt, prompt, opts); err != nil {
+				return res, err
+			}
+		}
+	} else if err := r.runAgent(card.ID, "build", choice, wt, prompt, opts); err != nil {
 		return res, err
 	}
 	b, err := os.ReadFile(filepath.Join(wt, resultFile))
@@ -596,11 +613,11 @@ func (r *Runner) fail(cardID, msg string) {
 	})
 }
 
-// wait puts a card that stopped on a usage limit back into the queue. Its worktree stays, so the
-// next run continues from what the agent already did.
+// wait puts a card that stopped on a usage limit back into the queue. Its worktree stays and its
+// session is kept, so the next run resumes the same conversation instead of starting over.
 func (r *Runner) wait(cardID string, le *limitError) {
 	r.store.UpdateCard(cardID, func(c *Card) error {
-		c.Status, c.WaitingUntil = StatusQueue, le.Until.UTC().Format(time.RFC3339)
+		c.Status, c.WaitingUntil, c.ResumeSession = StatusQueue, le.Until.UTC().Format(time.RFC3339), le.Session
 		c.Notes = append(c.Notes, Note{At: now(), From: "agent",
 			Text: fmt.Sprintf("Stopped on the %s usage limit (%s). Back in the queue, resumes after %s.",
 				le.Provider, le.Message, le.Until.Local().Format("Mon 15:04"))})
@@ -633,6 +650,9 @@ func (r *Runner) runAgent(cardID, step string, choice AgentChoice, dir, prompt s
 	if err != nil {
 		return err
 	}
+	if opts.Resume == "" && choice.Provider != "codex" {
+		opts.SessionID = uuid.NewString()
+	}
 	cmd := agentCommand(choice, dir, prompt, opts)
 	var format func(io.Writer) io.Writer
 	if cmd.Args[0] == "claude" {
@@ -646,7 +666,14 @@ func (r *Runner) runAgent(cardID, step string, choice AgentChoice, dir, prompt s
 			if perr := r.store.SetLimitPause(choice.Provider, until); perr != nil {
 				log.Printf("limit pause %s: %v", choice.Provider, perr)
 			}
-			return &limitError{Provider: choice.Provider, Until: until, Message: msg}
+			session := opts.Resume
+			if session == "" {
+				session = opts.SessionID
+			}
+			if m := codexSession.FindStringSubmatch(out); session == "" && m != nil {
+				session = m[1]
+			}
+			return &limitError{Provider: choice.Provider, Session: session, Until: until, Message: msg}
 		}
 		return fmt.Errorf("%s (%s) failed: %v\n\n%s", choice.Provider, step, err, tail(out, 1500))
 	}

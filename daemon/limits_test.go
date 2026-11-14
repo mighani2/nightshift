@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -56,5 +57,29 @@ func TestAfterLimitWaivesWorkStart(t *testing.T) {
 	}
 	if ok, why := quotaAllows("claude", ws, st, true, true, three); !ok {
 		t.Errorf("after a limit reset the window should be used: %s", why)
+	}
+}
+
+func TestResumeArgs(t *testing.T) {
+	join := func(c AgentChoice, o claudeOpts) string {
+		return strings.Join(agentCommand(c, "/wt", "go on", o).Args, " ")
+	}
+	claude := join(AgentChoice{Provider: "claude"}, claudeOpts{Resume: "abc"})
+	if !strings.Contains(claude, "--resume abc") || strings.Contains(claude, "--session-id") {
+		t.Errorf("claude resume: %s", claude)
+	}
+	if got := join(AgentChoice{Provider: "claude"}, claudeOpts{SessionID: "new"}); !strings.Contains(got, "--session-id new") {
+		t.Errorf("claude new: %s", got)
+	}
+	codex := join(AgentChoice{Provider: "codex", Model: "m"}, claudeOpts{Resume: "abc"})
+	if codex != "codex exec resume --dangerously-bypass-approvals-and-sandbox -m m abc go on" {
+		t.Errorf("codex resume: %s", codex)
+	}
+	if got := join(AgentChoice{Provider: "grok"}, claudeOpts{Resume: "abc"}); !strings.Contains(got, "-r abc") {
+		t.Errorf("grok resume: %s", got)
+	}
+	out := "OpenAI Codex v0.9\n--------\nsession id: 01a1d70d-9a99-77e3-a40c-2ce74d176f08\n"
+	if m := codexSession.FindStringSubmatch(out); m == nil || m[1] != "01a1d70d-9a99-77e3-a40c-2ce74d176f08" {
+		t.Errorf("codex session id: %v", m)
 	}
 }

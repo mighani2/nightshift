@@ -146,7 +146,15 @@ func validSubagentModel(m string) bool {
 type claudeOpts struct {
 	Agents        string // --agents JSON, "" = none
 	SubagentModel string // CLAUDE_CODE_SUBAGENT_MODEL, "" = subagents use the step's model
+	// Session fields apply to every provider. SessionID names a new session (Claude, Grok; Codex
+	// picks its own), Resume continues an earlier one instead of starting fresh.
+	SessionID string
+	Resume    string
 }
+
+// resumePrompt continues a build session that a usage limit stopped.
+const resumePrompt = `The usage limit that stopped you has reset. Continue exactly where you left off and finish the task,
+including writing the result file as instructed at the start.`
 
 // claudeOptions adds the runner subagent (per the card's delegate mode) and the subagent model to a
 // Claude step. Other providers get the prompt back unchanged.

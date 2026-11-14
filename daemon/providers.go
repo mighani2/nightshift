@@ -227,19 +227,29 @@ func codexDefaultModel() string {
 }
 
 // agentCommand builds the headless CLI invocation for one agent run inside dir.
-// opts only apply to Claude; other providers ignore them.
+// opts.Agents and opts.SubagentModel only apply to Claude; the session fields to every provider.
 func agentCommand(choice AgentChoice, dir, prompt string, opts claudeOpts) *exec.Cmd {
 	var args []string
 	var name string
 	switch choice.Provider {
 	case "codex":
 		name = "codex"
-		args = []string{"exec", "--dangerously-bypass-approvals-and-sandbox", "-C", dir}
+		args = []string{"exec"}
+		if opts.Resume != "" {
+			args = append(args, "resume") // runs in cmd.Dir; resume has no -C
+		}
+		args = append(args, "--dangerously-bypass-approvals-and-sandbox")
+		if opts.Resume == "" {
+			args = append(args, "-C", dir)
+		}
 		if choice.Model != "" {
 			args = append(args, "-m", choice.Model)
 		}
 		if choice.Effort != "" {
 			args = append(args, "-c", "model_reasoning_effort="+choice.Effort)
+		}
+		if opts.Resume != "" {
+			args = append(args, opts.Resume)
 		}
 		args = append(args, prompt)
 	case "grok":
@@ -251,6 +261,7 @@ func agentCommand(choice AgentChoice, dir, prompt string, opts claudeOpts) *exec
 		if choice.Effort != "" {
 			args = append(args, "--reasoning-effort", choice.Effort)
 		}
+		args = append(args, sessionArgs(opts, "-r", "-s")...)
 	default:
 		name = "claude"
 		// stream-json (needs --verbose) lets the run log show progress, see claudeLog.
@@ -264,6 +275,7 @@ func agentCommand(choice AgentChoice, dir, prompt string, opts claudeOpts) *exec
 		if opts.Agents != "" {
 			args = append(args, "--agents", opts.Agents)
 		}
+		args = append(args, sessionArgs(opts, "--resume", "--session-id")...)
 	}
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
@@ -272,6 +284,20 @@ func agentCommand(choice AgentChoice, dir, prompt string, opts claudeOpts) *exec
 	}
 	return cmd
 }
+
+// sessionArgs resumes opts.Resume, or names the new session opts.SessionID.
+func sessionArgs(opts claudeOpts, resumeFlag, idFlag string) []string {
+	switch {
+	case opts.Resume != "":
+		return []string{resumeFlag, opts.Resume}
+	case opts.SessionID != "":
+		return []string{idFlag, opts.SessionID}
+	}
+	return nil
+}
+
+// codexSession reads the session id Codex prints at the top of `codex exec`.
+var codexSession = regexp.MustCompile(`(?m)^session id: ([0-9a-fA-F-]{36})`)
 
 // resolveReviewer returns the card's reviewer and whether there is one.
 func resolveReviewer(c Card, st Settings) (AgentChoice, bool) {

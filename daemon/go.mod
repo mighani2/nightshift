@@ -4,6 +4,7 @@ go 1.26.4
 
 require (
 	github.com/chromedp/chromedp v0.21.0
+	github.com/google/uuid v1.6.0
 	modernc.org/sqlite v1.61.0
 )
 
@@ -11,7 +12,6 @@ require (
 	github.com/chromedp/cdproto v0.157.8 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/go-json-experiment/json v0.0.0-20260213210345-44df1a37e875 // indirect
-	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect

@@ -39,8 +39,18 @@ func (s *Scheduler) Tick() {
 			inReview++
 		}
 	}
-	// "Run now" cards first, then board order.
-	sort.SliceStable(queue, func(i, j int) bool { return queue[i].RunNow && !queue[j].RunNow })
+	// "Run now" cards first, then cards a usage limit interrupted (they resume their session),
+	// then board order.
+	rank := func(c Card) int {
+		switch {
+		case c.RunNow:
+			return 0
+		case c.WaitingUntil != "":
+			return 1
+		}
+		return 2
+	}
+	sort.SliceStable(queue, func(i, j int) bool { return rank(queue[i]) < rank(queue[j]) })
 
 	for _, c := range queue {
 		if s.runner.Active() >= max(st.MaxParallel, 1) {

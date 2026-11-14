@@ -62,15 +62,17 @@ type Card struct {
 	Failure       string  `json:"failure"`
 	// WaitingUntil is set when the card's last run stopped on a usage limit: it is back in the
 	// queue and resumes after this time (RFC3339). Cleared when it starts again.
-	WaitingUntil string   `json:"waitingUntil"`
-	Summary      string   `json:"summary"`
-	HowToTest    string   `json:"howToTest"`
-	Visible      bool     `json:"visible"`
-	Before       []string `json:"before"`
-	After        []string `json:"after"`
-	AppPath      string   `json:"appPath"`
-	Branch       string   `json:"branch"`
-	Notes        []Note   `json:"notes"`
+	WaitingUntil string `json:"waitingUntil"`
+	// ResumeSession is the agent session a usage limit stopped; the next build continues it.
+	ResumeSession string   `json:"resumeSession"`
+	Summary       string   `json:"summary"`
+	HowToTest     string   `json:"howToTest"`
+	Visible       bool     `json:"visible"`
+	Before        []string `json:"before"`
+	After         []string `json:"after"`
+	AppPath       string   `json:"appPath"`
+	Branch        string   `json:"branch"`
+	Notes         []Note   `json:"notes"`
 	// NextSteps are ready-to-paste prompts for follow-up work sessions, when the result is a plan
 	// or review someone else implements. Empty for ordinary cards.
 	NextSteps []NextStep `json:"nextSteps"`
