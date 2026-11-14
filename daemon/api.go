@@ -314,7 +314,8 @@ func (a *API) startAfter(in, provider string) (string, error) {
 	if provider == "" {
 		provider = a.store.Settings().Defaults.Provider
 	}
-	return resolveStartAfter(strings.TrimSpace(in), a.usage.For(provider), a.store.LimitPauses()[provider], time.Now())
+	u, now := a.usage.For(provider), time.Now()
+	return resolveStartAfter(strings.TrimSpace(in), u, effectivePause(a.store.LimitPauses()[provider], u, now), now)
 }
 
 func (a *API) deleteCard(w http.ResponseWriter, r *http.Request) {
@@ -439,6 +440,7 @@ func (a *API) getUsage(w http.ResponseWriter, r *http.Request) {
 	ps := make([]ProviderUsage, len(u.Providers))
 	for i, p := range u.Providers {
 		if t, ok := pauses[p.Provider]; ok && t.After(time.Now()) {
+			t = effectivePause(t, p, time.Now())
 			s := t.UTC().Format(time.RFC3339)
 			p.PausedUntil = &s
 		}

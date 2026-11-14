@@ -37,14 +37,34 @@ type Usage struct {
 	UpdatedAt string          `json:"updatedAt"`
 }
 
-// UsageService caches quota readings for a minute.
+// UsageService caches quota readings for a minute. A failed reading (the Claude usage endpoint
+// answers 429 now and then) falls back to the provider's last good one for up to staleFor, so
+// the scheduler doesn't lose a known reset. The last good readings survive daemon restarts.
 type UsageService struct {
 	mu     sync.Mutex
 	cached Usage
 	at     time.Time
+	good   map[string]goodUsage
+	file   string // "" = keep in memory only (tests)
 }
 
-func NewUsageService() *UsageService { return &UsageService{} }
+type goodUsage struct {
+	Usage ProviderUsage `json:"usage"`
+	At    time.Time     `json:"at"`
+}
+
+const staleFor = 30 * time.Minute
+
+func NewUsageService() *UsageService { return &UsageService{good: map[string]goodUsage{}} }
+
+// NewUsageServiceAt keeps the last good readings in dir/usage-last.json.
+func NewUsageServiceAt(dir string) *UsageService {
+	u := &UsageService{good: map[string]goodUsage{}, file: filepath.Join(dir, "usage-last.json")}
+	if b, err := os.ReadFile(u.file); err == nil {
+		_ = json.Unmarshal(b, &u.good)
+	}
+	return u
+}
 
 func (u *UsageService) Get() Usage {
 	u.mu.Lock()
@@ -52,12 +72,41 @@ func (u *UsageService) Get() Usage {
 	if time.Since(u.at) < time.Minute && u.cached.Providers != nil {
 		return u.cached
 	}
-	u.cached = Usage{
-		Providers: []ProviderUsage{claudeUsage(), codexUsage(), grokUsage()},
-		UpdatedAt: now(),
+	ps := []ProviderUsage{claudeUsage(), codexUsage(), grokUsage()}
+	t := time.Now()
+	for i, p := range ps {
+		ps[i] = u.withFallback(p, t)
 	}
-	u.at = time.Now()
+	u.cached = Usage{Providers: ps, UpdatedAt: now()}
+	u.at = t
 	return u.cached
+}
+
+// withFallback stores a good reading, or replaces a failed one with the last good one if it is
+// recent. Windows that have reset since then count as empty.
+func (u *UsageService) withFallback(p ProviderUsage, t time.Time) ProviderUsage {
+	if p.Available {
+		u.good[p.Provider] = goodUsage{Usage: p, At: t}
+		if u.file != "" {
+			if b, err := json.Marshal(u.good); err == nil {
+				_ = os.WriteFile(u.file, b, 0o600)
+			}
+		}
+		return p
+	}
+	g, ok := u.good[p.Provider]
+	if !ok || t.Sub(g.At) > staleFor {
+		return p
+	}
+	last := g.Usage
+	last.Windows = append([]UsageWindow(nil), last.Windows...)
+	for i, w := range last.Windows {
+		if _, open := resetTime(w, t); !open && w.ResetsAt != nil {
+			last.Windows[i].UsedPercent = 0
+		}
+	}
+	last.Error = fmt.Sprintf("last reading from %s (%s)", g.At.Local().Format("15:04"), p.Error)
+	return last
 }
 
 func (u *UsageService) For(provider string) ProviderUsage {

@@ -83,3 +83,43 @@ func TestResumeArgs(t *testing.T) {
 		t.Errorf("codex session id: %v", m)
 	}
 }
+
+func TestEffectivePause(t *testing.T) {
+	now := time.Date(2026, 11, 14, 17, 45, 0, 0, time.UTC)
+	pause := time.Date(2026, 11, 14, 18, 31, 0, 0, time.UTC) // CLI: "resets 7:30pm"
+	reset := "2026-11-14T20:49:59Z"                          // live session window
+	full := ProviderUsage{Windows: []UsageWindow{{Name: "session", UsedPercent: 89, ResetsAt: &reset}}}
+	if got, want := effectivePause(pause, full, now), time.Date(2026, 11, 14, 20, 50, 59, 0, time.UTC); !got.Equal(want) {
+		t.Errorf("the later session reset wins: got %s, want %s", got, want)
+	}
+	weekly := ProviderUsage{Windows: []UsageWindow{{Name: "weekly", UsedPercent: 10, ResetsAt: &reset}}}
+	if got := effectivePause(pause, weekly, now); !got.Equal(pause) {
+		t.Errorf("a weekly window below 90 %% doesn't extend the pause, got %s", got)
+	}
+	if got := effectivePause(time.Time{}, full, now); !got.IsZero() {
+		t.Error("no pause must stay no pause")
+	}
+}
+
+func TestUsageFallback(t *testing.T) {
+	u := NewUsageService()
+	t0 := time.Date(2026, 11, 14, 17, 40, 0, 0, time.UTC)
+	reset, past := "2026-11-14T20:49:59Z", "2026-11-14T17:00:00Z"
+	good := ProviderUsage{Provider: "claude", Available: true, Windows: []UsageWindow{
+		{Name: "session", UsedPercent: 89, ResetsAt: &reset}, {Name: "other", UsedPercent: 50, ResetsAt: &past}}}
+	u.withFallback(good, t0)
+	failed := ProviderUsage{Provider: "claude", Error: "usage endpoint returned 429"}
+	got := u.withFallback(failed, t0.Add(10*time.Minute))
+	if !got.Available || got.Windows[0].UsedPercent != 89 || *got.Windows[0].ResetsAt != reset {
+		t.Fatalf("a recent good reading must stand in for a 429: %+v", got)
+	}
+	if got.Windows[1].UsedPercent != 0 {
+		t.Error("a window that has reset since counts as empty")
+	}
+	if good.Windows[1].UsedPercent != 50 {
+		t.Error("the stored reading must not be changed")
+	}
+	if got := u.withFallback(failed, t0.Add(staleFor+time.Minute)); got.Available {
+		t.Error("an old reading must not stand in")
+	}
+}

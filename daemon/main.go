@@ -72,7 +72,7 @@ func serve() {
 	must(store.RecoverInterrupted())
 	must(store.RequeueLimitFailures())
 
-	usage := NewUsageService()
+	usage := NewUsageServiceAt(dataDir())
 	runner := NewRunner(store, usage, dir)
 	sched := &Scheduler{store: store, runner: runner, usage: usage}
 	go sched.Loop()

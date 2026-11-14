@@ -136,6 +136,22 @@ func limitUntil(msg string, u ProviderUsage, now time.Time) time.Time {
 	return now.Add(time.Hour)
 }
 
+// effectivePause extends an active limit pause when the live quota reading resets later: the open
+// 5-hour session window (a limit was hit, so it is the one to wait for), or any other window at
+// >= 90 %. The CLI's message can name an earlier reset than the reading (seen: "resets 7:30pm"
+// while the session window reset at 21:50); the later one wins.
+func effectivePause(pause time.Time, u ProviderUsage, t time.Time) time.Time {
+	if !pause.After(t) {
+		return pause
+	}
+	for _, w := range u.Windows {
+		if r, ok := resetTime(w, t); ok && (w.Name == "session" || w.UsedPercent >= 90) && r.Add(time.Minute).After(pause) {
+			pause = r.Add(time.Minute)
+		}
+	}
+	return pause
+}
+
 // ---- persisted pauses: provider → time its limit resets
 
 func (s *Store) LimitPauses() map[string]time.Time {
