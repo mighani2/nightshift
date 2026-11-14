@@ -5,9 +5,11 @@ import {
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
+  pointerWithin,
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
@@ -38,6 +40,13 @@ function buildItems(cards: Card[]): Items {
   [...cards].sort((a, b) => a.position - b.position).forEach((c) => items[c.status]?.push(c.id));
   return items;
 }
+
+// What's under the pointer wins. closestCorners alone misses an empty column: its tall drop area
+// has corners far from the pointer, so the nearest card in the neighbouring column won.
+const collision: CollisionDetection = (args) => {
+  const hits = pointerWithin(args);
+  return hits.length ? hits : closestCorners(args);
+};
 
 interface Props {
   onOpenCard: (id: string) => void;
@@ -124,7 +133,7 @@ export function Board({ onOpenCard, onNewCard }: Props) {
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCorners}
+      collisionDetection={collision}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDragEnd={onDragEnd}
