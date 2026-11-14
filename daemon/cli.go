@@ -21,6 +21,7 @@ import (
 //	nightshift projects
 //	nightshift add --title "…" --body-file task.md      (project = the git repo you are in)
 //	nightshift cards --status inbox
+//	nightshift move c_abc queue
 //
 // It talks to the local daemon with the token in the data folder.
 
@@ -37,6 +38,8 @@ const cliUsage = `nightshift: put cards on the Nightshift board
       --effort E       low | medium | high | xhigh | max
       --no-review      skip the code review step
   nightshift cards [--status S]             list cards (inbox, queue, running, needs_you, review, done)
+  nightshift move ID COLUMN [--top]         move a card to inbox, queue or done (end of the column)
+      --top            put it at the top of the column instead (runs first in the Queue)
 `
 
 func runCLI(cmd string, args []string) error {
@@ -47,6 +50,8 @@ func runCLI(cmd string, args []string) error {
 		return cliAdd(args)
 	case "cards":
 		return cliCards(args)
+	case "move":
+		return cliMove(args)
 	case "help", "-h", "--help":
 		fmt.Print(cliUsage)
 		return nil
@@ -145,6 +150,56 @@ func cliCards(args []string) error {
 		}
 	}
 	return tw.Flush()
+}
+
+// cliMove moves a card the way dragging it on the board does: only to Inbox, Queue or Done.
+func cliMove(args []string) error {
+	fs := flag.NewFlagSet("move", flag.ExitOnError)
+	top := fs.Bool("top", false, "")
+	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
+	// Flags may come before or after the two arguments.
+	var pos []string
+	for len(args) > 0 {
+		_ = fs.Parse(args)
+		if fs.NArg() == 0 {
+			break
+		}
+		pos = append(pos, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+	if len(pos) != 2 {
+		return errors.New("usage: nightshift move ID COLUMN [--top]   (COLUMN: inbox, queue or done)")
+	}
+	id, status := pos[0], strings.ToLower(pos[1])
+	var cs []Card
+	if err := call("GET", "/api/cards", nil, &cs); err != nil {
+		return err
+	}
+	var card *Card
+	edge, found := 0.0, false
+	for i, c := range cs {
+		if c.ID == id {
+			card = &cs[i]
+		}
+		if c.Status == status && c.ID != id && (!found || (*top && c.Position < edge) || (!*top && c.Position > edge)) {
+			edge, found = c.Position, true
+		}
+	}
+	if card == nil {
+		return fmt.Errorf("no card %q (see `nightshift cards`)", id)
+	}
+	position := float64(time.Now().UnixMilli())
+	if found && *top {
+		position = edge - 1
+	} else if found && edge >= position {
+		position = edge + 1
+	}
+	var c Card
+	if err := call("POST", "/api/cards/"+id+"/move", map[string]any{"status": status, "position": position}, &c); err != nil {
+		return err
+	}
+	fmt.Printf("Moved %s %q: %s → %s\n", c.ID, oneLine(c.Title, 60), card.Status, c.Status)
+	return nil
 }
 
 // readBody takes --body, --body-file, or stdin when the body is "-" or piped in.

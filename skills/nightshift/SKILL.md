@@ -15,6 +15,8 @@ Cards in the **Inbox** are a backlog: nothing there runs until the user moves th
 ```sh
 nightshift projects                                   # list projects (id, name, path)
 nightshift add --title "…" --body-file /path/task.md  # add to the Inbox (default)
+nightshift cards [--status inbox|queue|…]             # list cards (id, status, project, title)
+nightshift move <card-id> inbox|queue|done [--top]    # move a card; --top = top of the column
 ```
 
 - The project defaults to the git repository of the current folder. Otherwise pass
@@ -26,6 +28,10 @@ nightshift add --title "…" --body-file /path/task.md  # add to the Inbox (defa
   to run ("queue it", "run it tonight"). "Put it into Nightshift" means the Inbox.
 - `--provider claude|codex|grok --model <id> --effort <level>` only when the user names an agent;
   otherwise the board's defaults apply. `--no-review` skips the review step, only on request.
+- `nightshift move` only on request ("queue card X", "move it back to the Inbox"). It works like
+  dragging on the board: only to Inbox, Queue or Done, never while the card is running. `--top` puts
+  it first in the column, so in the Queue it runs next. Moving to Done archives the card and drops
+  unmerged work.
 - One card = one shippable piece of work. Split big work into several cards, each one able to
   ship on its own, and add them in the order they should run.
 

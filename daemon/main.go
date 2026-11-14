@@ -38,7 +38,7 @@ func main() {
 		cmd = os.Args[1]
 	}
 	switch cmd {
-	case "projects", "add", "cards":
+	case "projects", "add", "cards", "move":
 		must(runCLI(cmd, os.Args[2:]))
 	case "serve":
 		serve()
@@ -47,7 +47,7 @@ func main() {
 	case "uninstall":
 		must(uninstall())
 	default:
-		fmt.Fprintln(os.Stderr, "usage: nightshiftd [serve|install|uninstall|projects|add|cards]")
+		fmt.Fprintln(os.Stderr, "usage: nightshiftd [serve|install|uninstall|projects|add|cards|move]")
 		os.Exit(2)
 	}
 }

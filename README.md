@@ -41,6 +41,7 @@ nightshift projects                                  # id, name, path
 nightshift add --title "…" --body-file task.md       # Inbox; project = the git repo you're in
 nightshift add --title "…" --body - --queue < t.md   # straight into the Queue
 nightshift cards --status inbox
+nightshift move c_abc queue                          # move to inbox, queue or done (--top: top of the column)
 ```
 
 The skill in `skills/nightshift/` teaches Claude Code and Codex to write a card the night agent can do
