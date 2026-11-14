@@ -36,6 +36,8 @@ export interface Card {
   position: number;
   question: string;
   failure: string;
+  /** Last run stopped on a usage limit: queued again, resumes after this time (ISO). */
+  waitingUntil?: string;
   summary: string;
   howToTest: string;
   visible: boolean;
@@ -92,6 +94,8 @@ export interface ProviderUsage {
   available: boolean;
   error: string;
   windows: UsageWindow[];
+  /** Set while Nightshift waits for a usage limit a run hit to reset. */
+  pausedUntil?: string | null;
 }
 export interface Usage {
   providers: ProviderUsage[];

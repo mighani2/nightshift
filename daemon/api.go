@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 type API struct {
@@ -53,7 +54,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/projects/{id}", a.patchProject)
 	mux.HandleFunc("DELETE /api/projects/{id}", a.deleteProject)
 
-	mux.HandleFunc("GET /api/usage", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.usage.Get()) })
+	mux.HandleFunc("GET /api/usage", a.getUsage)
 	mux.HandleFunc("GET /api/providers", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, Providers()) })
 	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.store.Settings()) })
 	mux.HandleFunc("PUT /api/settings", a.putSettings)
@@ -348,6 +349,22 @@ func (a *API) approve(w http.ResponseWriter, r *http.Request) {
 	}
 	c, _ = a.store.Card(id)
 	writeJSON(w, c)
+}
+
+// getUsage adds the limit pauses to the quota readings.
+func (a *API) getUsage(w http.ResponseWriter, r *http.Request) {
+	u := a.usage.Get()
+	pauses := a.store.LimitPauses()
+	ps := make([]ProviderUsage, len(u.Providers))
+	for i, p := range u.Providers {
+		if t, ok := pauses[p.Provider]; ok && t.After(time.Now()) {
+			s := t.UTC().Format(time.RFC3339)
+			p.PausedUntil = &s
+		}
+		ps[i] = p
+	}
+	u.Providers = ps
+	writeJSON(w, u)
 }
 
 func (a *API) retry(w http.ResponseWriter, r *http.Request) {

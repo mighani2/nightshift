@@ -59,9 +59,10 @@ func serve() {
 	store, err := OpenStore(filepath.Join(dir, "nightshift.db"))
 	must(err)
 	must(store.RecoverInterrupted())
+	must(store.RequeueLimitFailures())
 
 	usage := NewUsageService()
-	runner := NewRunner(store, dir)
+	runner := NewRunner(store, usage, dir)
 	sched := &Scheduler{store: store, runner: runner, usage: usage}
 	go sched.Loop()
 

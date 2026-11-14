@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -61,14 +62,15 @@ func (s *Screen) UnmarshalJSON(b []byte) error {
 // Runner executes the card pipeline: worktree → build → check → review → evidence → review column or ship.
 type Runner struct {
 	store    *Store
+	usage    *UsageService
 	dataDir  string
 	mu       sync.Mutex
 	active   map[string]bool
 	previews map[string]*exec.Cmd
 }
 
-func NewRunner(store *Store, dataDir string) *Runner {
-	return &Runner{store: store, dataDir: dataDir, active: map[string]bool{}, previews: map[string]*exec.Cmd{}}
+func NewRunner(store *Store, usage *UsageService, dataDir string) *Runner {
+	return &Runner{store: store, usage: usage, dataDir: dataDir, active: map[string]bool{}, previews: map[string]*exec.Cmd{}}
 }
 
 func (r *Runner) Active() int {
@@ -114,7 +116,7 @@ func (r *Runner) launch(cardID string, fn func(string)) error {
 		return errBusy
 	}
 	_, err := r.store.UpdateCard(cardID, func(c *Card) error {
-		c.Status, c.RunNow, c.Failure, c.Question = StatusRunning, false, "", ""
+		c.Status, c.RunNow, c.Failure, c.Question, c.WaitingUntil = StatusRunning, false, "", "", ""
 		return nil
 	})
 	if err != nil {
@@ -166,6 +168,10 @@ func (r *Runner) process(cardID string) {
 	checkOutput := ""
 	for attempt := 1; ; attempt++ {
 		res, err = r.build(card, project, wt, choice, checkOutput)
+		if le, ok := asLimit(err); ok {
+			r.wait(cardID, le)
+			return
+		}
 		if err != nil {
 			r.fail(cardID, err.Error())
 			return
@@ -590,6 +596,18 @@ func (r *Runner) fail(cardID, msg string) {
 	})
 }
 
+// wait puts a card that stopped on a usage limit back into the queue. Its worktree stays, so the
+// next run continues from what the agent already did.
+func (r *Runner) wait(cardID string, le *limitError) {
+	r.store.UpdateCard(cardID, func(c *Card) error {
+		c.Status, c.WaitingUntil = StatusQueue, le.Until.UTC().Format(time.RFC3339)
+		c.Notes = append(c.Notes, Note{At: now(), From: "agent",
+			Text: fmt.Sprintf("Stopped on the %s usage limit (%s). Back in the queue, resumes after %s.",
+				le.Provider, le.Message, le.Until.Local().Format("Mon 15:04"))})
+		return nil
+	})
+}
+
 func (r *Runner) ask(cardID, question string) {
 	r.store.UpdateCard(cardID, func(c *Card) error {
 		c.Status, c.Question = StatusNeedsYou, question
@@ -623,6 +641,13 @@ func (r *Runner) runAgent(cardID, step string, choice AgentChoice, dir, prompt s
 	out, err := runLogged(cmd, r.logPath(run.ID), agentTimeout, format)
 	r.store.FinishRun(run, err == nil)
 	if err != nil {
+		if msg, ok := detectLimit(out); ok {
+			until := limitUntil(msg, r.usage.For(choice.Provider), time.Now())
+			if perr := r.store.SetLimitPause(choice.Provider, until); perr != nil {
+				log.Printf("limit pause %s: %v", choice.Provider, perr)
+			}
+			return &limitError{Provider: choice.Provider, Until: until, Message: msg}
+		}
 		return fmt.Errorf("%s (%s) failed: %v\n\n%s", choice.Provider, step, err, tail(out, 1500))
 	}
 	return nil

@@ -1,10 +1,10 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { AlertTriangle, Cpu, Loader2, MessageCircleQuestion, MessageSquare, Zap } from "lucide-react";
+import { AlertTriangle, Cpu, Hourglass, Loader2, MessageCircleQuestion, MessageSquare, Zap } from "lucide-react";
 import { motion } from "motion/react";
 import type { Card, Project, ProviderInfo } from "@/lib/api";
 import { fileUrl } from "@/lib/api";
-import { agentLabel, projectHue, USER_COLUMNS } from "@/lib/format";
+import { agentLabel, formatReset, projectHue, USER_COLUMNS } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 interface FaceProps {
@@ -18,6 +18,7 @@ export function CardFace({ card, project, providers, overlay }: FaceProps) {
   const running = card.status === "running";
   const failed = card.status === "needs_you" && !!card.failure;
   const question = card.status === "needs_you" && !!card.question && !card.failure;
+  const waiting = card.status === "queue" && !!card.waitingUntil && new Date(card.waitingUntil).getTime() > Date.now();
   const thumbs = card.status === "review" && (card.before[0] || card.after[0]);
   const agent = agentLabel(card, providers);
   const hue = projectHue(card.projectId);
@@ -56,6 +57,12 @@ export function CardFace({ card, project, providers, overlay }: FaceProps) {
             <span className="font-semibold">Question · </span>
             {card.question}
           </span>
+        </div>
+      )}
+      {waiting && (
+        <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-amber/[0.08] px-2 py-1.5 text-[11px] text-amber">
+          <Hourglass className="size-3.5 shrink-0" />
+          <span>Usage limit · resumes {formatReset(card.waitingUntil!)}</span>
         </div>
       )}
       {failed && (

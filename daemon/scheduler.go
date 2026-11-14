@@ -83,13 +83,23 @@ const (
 
 // allowed reports whether a provider's model may be used now, and why.
 func (s *Scheduler) allowed(provider, model string, st Settings, t time.Time) (bool, string) {
+	// A run stopped on this provider's usage limit: wait for the reset the CLI announced, even
+	// if the quota reading says otherwise (it lags, or failed, when the last limit was hit).
+	pause := s.store.LimitPauses()[provider]
+	if t.Before(pause) {
+		return false, "usage limit reached, resumes " + pause.Local().Format("15:04")
+	}
+	// The 5-hour window that opens at that reset may be used even if it runs past work start:
+	// otherwise the hours after a limit hit stay unused until the next night.
+	afterLimit := !pause.IsZero() && t.Before(pause.Add(sessionWindow))
+
 	u := s.usage.For(provider)
 	quiet := inQuietHours(st.QuietHours.Start, st.QuietHours.End, t)
 	if !u.Available {
 		// No quota data (e.g. a CLI not logged in): only use it during quiet hours.
 		return quiet, "quiet hours, no quota data"
 	}
-	return quotaAllows(provider, windowsFor(u.Windows, model), st, quiet, t)
+	return quotaAllows(provider, windowsFor(u.Windows, model), st, quiet, afterLimit, t)
 }
 
 // windowsFor keeps the limits that apply to a model. A model with its own weekly limit
@@ -123,7 +133,8 @@ func windowsFor(windows []UsageWindow, model string) []UsageWindow {
 	return out
 }
 
-func quotaAllows(provider string, windows []UsageWindow, st Settings, quiet bool, t time.Time) (bool, string) {
+// afterLimit waives the work-start rule for the 5-hour window that opens when a limit resets.
+func quotaAllows(provider string, windows []UsageWindow, st Settings, quiet, afterLimit bool, t time.Time) (bool, string) {
 	burn := false
 	weekly := 0.0
 	for _, w := range windows {
@@ -142,7 +153,7 @@ func quotaAllows(provider string, windows []UsageWindow, st Settings, quiet bool
 		return false, "waiting for quiet hours"
 	}
 	for _, w := range windows {
-		if w.Name == "session" {
+		if w.Name == "session" && !afterLimit {
 			if ok, why := sessionAllows(w, st.WorkStart, t); !ok {
 				return false, why
 			}

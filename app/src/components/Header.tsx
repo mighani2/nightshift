@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FolderGit2, Flame, Monitor, Moon, Pause, Plus, Settings2 } from "lucide-react";
+import { FolderGit2, Flame, Hourglass, Monitor, Moon, Pause, Plus, Settings2 } from "lucide-react";
 import { motion } from "motion/react";
 import { api, type ProviderUsage } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -123,6 +123,8 @@ function expiringWeekly(u: ProviderUsage) {
   return weekly && hoursUntil(weekly.resetsAt) <= 12 && 100 - weekly.usedPercent > 30 ? weekly : undefined;
 }
 
+const isPaused = (u: ProviderUsage) => !!u.pausedUntil && new Date(u.pausedUntil).getTime() > Date.now();
+
 const usageColor = (pct: number) => (pct >= 85 ? "var(--destructive)" : pct >= 60 ? "var(--amber)" : "var(--violet)");
 
 /** One compact pill per provider; each opens its own details, so the header stays short as providers are added. */
@@ -148,6 +150,7 @@ function UsageMeters({ usage, names }: { usage: ProviderUsage[]; names: (id: str
 function ProviderPill({ usage, name }: { usage: ProviderUsage; name: string }) {
   const top = usage.available ? tightest(usage) : undefined;
   const expiring = !!expiringWeekly(usage);
+  const paused = isPaused(usage);
   return (
     <span
       className={cn(
@@ -166,6 +169,7 @@ function ProviderPill({ usage, name }: { usage: ProviderUsage; name: string }) {
         <span className="text-muted-foreground">–</span>
       )}
       {expiring && <Flame className="size-3.5 text-amber" />}
+      {paused && <Hourglass className="size-3.5 text-amber" />}
     </span>
   );
 }
@@ -178,6 +182,12 @@ function ProviderDetails({ usage, name }: { usage: ProviderUsage; name: string }
         <span className="size-2 rounded-full" style={{ background: PROVIDER_COLOR[usage.provider] }} />
         {name}
       </p>
+      {isPaused(usage) && (
+        <p className="flex items-center gap-1.5 text-xs font-medium text-amber">
+          <Hourglass className="size-3.5" />
+          A run hit the usage limit. Queued cards wait until {formatReset(usage.pausedUntil!)}.
+        </p>
+      )}
       {!usage.available && <p className="text-xs text-muted-foreground">{usage.error || "No quota data."} Runs only during quiet hours.</p>}
       {usage.windows.map((w) => {
         const pct = Math.max(0, Math.min(100, w.usedPercent));

@@ -56,18 +56,21 @@ type Card struct {
 	Delegate string `json:"delegate"`
 	// SubagentModel is the model of subagents a Claude step starts itself (general-purpose etc.):
 	// "inherit" (the step's own model), "sonnet" or "haiku". "" = inherit. The runner stays on Haiku.
-	SubagentModel string   `json:"subagentModel"`
-	Position      float64  `json:"position"`
-	Question      string   `json:"question"`
-	Failure       string   `json:"failure"`
-	Summary       string   `json:"summary"`
-	HowToTest     string   `json:"howToTest"`
-	Visible       bool     `json:"visible"`
-	Before        []string `json:"before"`
-	After         []string `json:"after"`
-	AppPath       string   `json:"appPath"`
-	Branch        string   `json:"branch"`
-	Notes         []Note   `json:"notes"`
+	SubagentModel string  `json:"subagentModel"`
+	Position      float64 `json:"position"`
+	Question      string  `json:"question"`
+	Failure       string  `json:"failure"`
+	// WaitingUntil is set when the card's last run stopped on a usage limit: it is back in the
+	// queue and resumes after this time (RFC3339). Cleared when it starts again.
+	WaitingUntil string   `json:"waitingUntil"`
+	Summary      string   `json:"summary"`
+	HowToTest    string   `json:"howToTest"`
+	Visible      bool     `json:"visible"`
+	Before       []string `json:"before"`
+	After        []string `json:"after"`
+	AppPath      string   `json:"appPath"`
+	Branch       string   `json:"branch"`
+	Notes        []Note   `json:"notes"`
 	// NextSteps are ready-to-paste prompts for follow-up work sessions, when the result is a plan
 	// or review someone else implements. Empty for ordinary cards.
 	NextSteps []NextStep `json:"nextSteps"`

@@ -28,6 +28,8 @@ type ProviderUsage struct {
 	Available bool          `json:"available"`
 	Error     string        `json:"error"`
 	Windows   []UsageWindow `json:"windows"`
+	// PausedUntil is set while Nightshift waits for a usage limit a run hit to reset.
+	PausedUntil *string `json:"pausedUntil"`
 }
 
 type Usage struct {

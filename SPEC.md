@@ -73,6 +73,12 @@ Both the builder and the reviewer provider must pass. On top of that:
   that one; the general `weekly` limit applies to the other models. The 5-hour session applies to all.
 - **Claude weekly cap**: Claude cards on the general weekly limit (Opus, Sonnet, Haiku) don't start
   once it is at `weeklyCap` % or more, except inside the burn hours before its reset. Fable is not capped.
+- **Usage limit hit**: when an agent stops on a usage limit ("You've hit your 5-hour limit · resets
+  3am"), the card is not failed: it goes back to `queue` with `waitingUntil` and keeps its worktree.
+  The provider is paused until the reset in the message (else the latest reset of a window ≥ 90 %,
+  else 1 h), so other cards don't run into the same limit. The 5-hour window that opens at that
+  reset is exempt from the 5-hour window rule (quiet hours still apply). At startup, cards that
+  failed on a limit message are queued again.
 New cards don't start while `review` holds `maxReview` cards.
 
 ## Provider commands
@@ -137,6 +143,7 @@ interface Card {
   position: number;            // sort order inside a column, ascending
   question: string;            // set when the agent asks something (status needs_you)
   failure: string;             // set when the card failed or was rolled back (status needs_you)
+  waitingUntil: string;        // ISO; last run stopped on a usage limit, card resumes after this ("" otherwise)
   summary: string;             // plain-language result written by the agent
   howToTest: string;
   visible: boolean;            // the change is visible in the UI
@@ -183,7 +190,7 @@ interface Project {
 }
 
 interface UsageWindow { name: string; usedPercent: number; resetsAt: string | null }
-interface ProviderUsage { provider: ProviderId; available: boolean; error: string; windows: UsageWindow[] }
+interface ProviderUsage { provider: ProviderId; available: boolean; error: string; windows: UsageWindow[]; pausedUntil: string | null /* waiting for a hit limit to reset */ }
 interface Usage { providers: ProviderUsage[]; updatedAt: string }
 
 interface ModelInfo { id: string; name: string; efforts?: string[] } // efforts empty = provider's
