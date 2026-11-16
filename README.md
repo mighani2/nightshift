@@ -42,7 +42,7 @@ nightshift add --title "…" --body-file task.md       # Inbox; project = the gi
 nightshift add --title "…" --body - --queue < t.md   # straight into the Queue
 nightshift cards --status inbox
 nightshift move c_abc queue                          # move to inbox, queue or done (--top: top of the column)
-nightshift delete c_abc                              # delete for good (with its runs and unmerged work)
+nightshift delete c_abc                              # delete from the board (kept in the database; unmerged work goes)
 ```
 
 The skill in `skills/nightshift/` teaches Claude Code and Codex to write a card the night agent can do

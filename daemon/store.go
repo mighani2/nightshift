@@ -83,6 +83,10 @@ type Card struct {
 	// or review someone else implements. Empty for ordinary cards.
 	NextSteps []NextStep `json:"nextSteps"`
 
+	// DeletedAt (RFC3339) is set when the card is deleted. The row and its runs stay in the
+	// database; Cards and Card treat it as gone, so it leaves the board, the CLI and the scheduler.
+	DeletedAt string `json:"deletedAt,omitempty"`
+
 	// Kind "task" runs the agent in Cwd without a worktree, review, evidence or ship, and reads its
 	// result from ResultPath. "" = a code card (the full pipeline).
 	Kind string `json:"kind"`
@@ -259,9 +263,15 @@ func listAll[T any](s *Store, query string, args ...any) ([]T, error) {
 // ---- cards
 
 func (s *Store) Cards() ([]Card, error) {
-	cards, err := listAll[Card](s, "SELECT data FROM cards")
+	all, err := listAll[Card](s, "SELECT data FROM cards")
 	if err != nil {
 		return nil, err
+	}
+	cards := all[:0]
+	for _, c := range all {
+		if c.DeletedAt == "" {
+			cards = append(cards, c)
+		}
 	}
 	sort.Slice(cards, func(i, j int) bool { return cards[i].Position < cards[j].Position })
 	return cards, nil
@@ -270,6 +280,9 @@ func (s *Store) Cards() ([]Card, error) {
 func (s *Store) Card(id string) (Card, error) {
 	var c Card
 	err := s.get("cards", id, &c)
+	if err == nil && c.DeletedAt != "" {
+		return Card{}, ErrNotFound
+	}
 	return c, err
 }
 
@@ -312,13 +325,13 @@ func (s *Store) UpdateCard(id string, fn func(*Card) error) (Card, error) {
 	return c, s.put("cards", c.ID, c)
 }
 
+// DeleteCard marks the card deleted. Nothing is removed from the database: the card and its runs
+// stay, only the board and the API stop showing it.
 func (s *Store) DeleteCard(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, err := s.db.Exec("DELETE FROM cards WHERE id = ?", id)
-	if err == nil {
-		_, err = s.db.Exec("DELETE FROM runs WHERE card_id = ?", id)
-	}
+	_, err := s.UpdateCard(id, func(c *Card) error {
+		c.DeletedAt = now()
+		return nil
+	})
 	return err
 }
 

@@ -44,7 +44,7 @@ const cliUsage = `nightshift: put cards on the Nightshift board
   nightshift move ID COLUMN [--top]         move a card to inbox, queue or done (end of the column)
       --top            put it at the top of the column instead (runs first in the Queue)
       --after reset    as for add; --after "" makes the card automatic again
-  nightshift delete ID [ID...]              delete cards for good, with their runs and unmerged work
+  nightshift delete ID [ID...]              delete cards from the board (kept in the database; worktree and unmerged work go)
                                             (not while running)
 `
 
@@ -220,7 +220,8 @@ func cliMove(args []string) error {
 	return nil
 }
 
-// cliDelete deletes cards the way the board's Delete does: runs, worktree and unmerged work go too.
+// cliDelete deletes cards the way the board's Delete does: the card leaves the board and its worktree
+// and unmerged work go; the card and its runs stay in the database.
 func cliDelete(ids []string) error {
 	if len(ids) == 0 {
 		return errors.New("usage: nightshift delete ID [ID...]   (see `nightshift cards`)")

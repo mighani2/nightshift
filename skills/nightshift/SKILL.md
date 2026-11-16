@@ -17,7 +17,7 @@ nightshift projects                                   # list projects (id, name,
 nightshift add --title "…" --body-file /path/task.md  # add to the Inbox (default)
 nightshift cards [--status inbox|queue|…]             # list cards (id, status, project, title)
 nightshift move <card-id> inbox|queue|done [--top]    # move a card; --top = top of the column
-nightshift delete <card-id> [<card-id>...]            # delete cards for good
+nightshift delete <card-id> [<card-id>...]            # delete cards from the board
 ```
 
 - The project defaults to the git repository of the current folder. Otherwise pass
@@ -33,8 +33,9 @@ nightshift delete <card-id> [<card-id>...]            # delete cards for good
   dragging on the board: only to Inbox, Queue or Done, never while the card is running. `--top` puts
   it first in the column, so in the Queue it runs next. Moving to Done archives the card and drops
   unmerged work.
-- `nightshift delete` only when the user explicitly asks to delete a card. It cannot be undone: the
-  card, its runs and any unmerged work are gone. Running cards can't be deleted. To just get a card
+- `nightshift delete` only when the user explicitly asks to delete a card. The card and its runs
+  stay in the database, but it leaves the board and the CLI, and its worktree and any unmerged work
+  are gone. Running cards can't be deleted. To just get a card
   off the board, prefer `nightshift move <id> done`.
 - One card = one shippable piece of work. Split big work into several cards, each one able to
   ship on its own, and add them in the order they should run.
