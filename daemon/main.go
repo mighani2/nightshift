@@ -38,7 +38,7 @@ func main() {
 		cmd = os.Args[1]
 	}
 	switch cmd {
-	case "projects", "add", "cards", "move":
+	case "projects", "add", "cards", "move", "delete":
 		must(runCLI(cmd, os.Args[2:]))
 	case "serve":
 		serve()

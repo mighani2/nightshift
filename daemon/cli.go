@@ -22,6 +22,7 @@ import (
 //	nightshift add --title "…" --body-file task.md      (project = the git repo you are in)
 //	nightshift cards --status inbox
 //	nightshift move c_abc queue
+//	nightshift delete c_abc
 //
 // It talks to the local daemon with the token in the data folder.
 
@@ -43,6 +44,8 @@ const cliUsage = `nightshift: put cards on the Nightshift board
   nightshift move ID COLUMN [--top]         move a card to inbox, queue or done (end of the column)
       --top            put it at the top of the column instead (runs first in the Queue)
       --after reset    as for add; --after "" makes the card automatic again
+  nightshift delete ID [ID...]              delete cards for good, with their runs and unmerged work
+                                            (not while running)
 `
 
 func runCLI(cmd string, args []string) error {
@@ -55,6 +58,8 @@ func runCLI(cmd string, args []string) error {
 		return cliCards(args)
 	case "move":
 		return cliMove(args)
+	case "delete":
+		return cliDelete(args)
 	case "help", "-h", "--help":
 		fmt.Print(cliUsage)
 		return nil
@@ -212,6 +217,40 @@ func cliMove(args []string) error {
 		return err
 	}
 	fmt.Printf("Moved %s %q: %s → %s%s\n", c.ID, oneLine(c.Title, 60), card.Status, c.Status, startNote(c))
+	return nil
+}
+
+// cliDelete deletes cards the way the board's Delete does: runs, worktree and unmerged work go too.
+func cliDelete(ids []string) error {
+	if len(ids) == 0 {
+		return errors.New("usage: nightshift delete ID [ID...]   (see `nightshift cards`)")
+	}
+	var cs []Card
+	if err := call("GET", "/api/cards", nil, &cs); err != nil {
+		return err
+	}
+	titles := map[string]string{}
+	for _, c := range cs {
+		titles[c.ID] = c.Title
+	}
+	var failed []string
+	for _, id := range ids {
+		title, known := titles[id]
+		if !known {
+			fmt.Fprintf(os.Stderr, "no card %q (see `nightshift cards`)\n", id)
+			failed = append(failed, id)
+			continue
+		}
+		if err := call("DELETE", "/api/cards/"+id, nil, nil); err != nil {
+			fmt.Fprintf(os.Stderr, "%s: %v\n", id, err)
+			failed = append(failed, id)
+			continue
+		}
+		fmt.Printf("Deleted %s %q\n", id, oneLine(title, 60))
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("not deleted: %s", strings.Join(failed, ", "))
+	}
 	return nil
 }
 
